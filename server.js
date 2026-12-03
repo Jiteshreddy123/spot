@@ -140,6 +140,8 @@ function createRoomState(code, pin, className, facultyName) {
     facultyTokens: new Set(),
     blockedRolls: new Set(),
     paused: false,
+    reviewOpen: false,
+    reviews: new Map(), // rollNo -> { rating, tags, comment, createdAt }
     items: [], // { id, type, text, rollNo, clientId, status, createdAt, votes: Set<string> }
     resources: [], // { id, title, noteText, fileName, fileSize, storedName, createdAt }
     clients: new Map(), // res -> { clientId, isFaculty }
@@ -225,12 +227,51 @@ function getRoomStudentsList(room) {
     .sort((a, b) => Number(b.online) - Number(a.online) || a.rollNo.localeCompare(b.rollNo));
 }
 
+function buildReviewSummary(room, rollNo, isFaculty) {
+  const all = Array.from(room.reviews.values());
+  const totalReviews = all.length;
+  const sum = all.reduce((acc, r) => acc + r.rating, 0);
+  const avgRating = totalReviews ? Number((sum / totalReviews).toFixed(1)) : 0;
+
+  if (!isFaculty) {
+    return {
+      open: room.reviewOpen,
+      totalReviews,
+      avgRating,
+      myReview: rollNo && room.reviews.has(rollNo) ? room.reviews.get(rollNo) : null
+    };
+  }
+
+  const tagCounts = {};
+  const ratingCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const comments = [];
+  for (const r of all) {
+    ratingCounts[r.rating] = (ratingCounts[r.rating] || 0) + 1;
+    for (const t of r.tags) {
+      tagCounts[t] = (tagCounts[t] || 0) + 1;
+    }
+    if (r.comment) {
+      comments.push({ rating: r.rating, tags: r.tags, comment: r.comment, createdAt: r.createdAt });
+    }
+  }
+  comments.sort((a, b) => b.createdAt - a.createdAt);
+
+  return {
+    open: room.reviewOpen,
+    totalReviews,
+    avgRating,
+    tagCounts,
+    ratingCounts,
+    comments
+  };
+}
+
 function visibleItemsFor(room, clientId, isFaculty) {
   if (isFaculty) return room.items;
   return room.items.filter((it) => it.type === "doubt" || (clientId && it.clientId === clientId));
 }
 
-function buildSnapshot(room, clientId, isFaculty) {
+function buildSnapshot(room, clientId, isFaculty, rollNo) {
   return {
     roomCode: room.roomCode,
     className: room.className,
@@ -240,7 +281,8 @@ function buildSnapshot(room, clientId, isFaculty) {
     students: isFaculty ? getRoomStudentsList(room) : undefined,
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
     items: visibleItemsFor(room, clientId, isFaculty).map((it) => serializeItem(it, clientId, isFaculty)),
-    resources: room.resources.map(serializeResource)
+    resources: room.resources.map(serializeResource),
+    review: buildReviewSummary(room, rollNo, isFaculty)
   };
 }
 
@@ -252,7 +294,7 @@ function broadcast(room, event, payloadBuilder) {
   for (const [res, meta] of room.clients.entries()) {
     try {
       const data = typeof payloadBuilder === "function"
-        ? payloadBuilder(meta.clientId, meta.isFaculty)
+        ? payloadBuilder(meta.clientId, meta.isFaculty, meta.rollNo)
         : payloadBuilder;
       sendSse(res, event, data);
     } catch (_) {
@@ -262,7 +304,7 @@ function broadcast(room, event, payloadBuilder) {
 }
 
 function broadcastSnapshot(room) {
-  broadcast(room, "snapshot", (clientId, isFaculty) => buildSnapshot(room, clientId, isFaculty));
+  broadcast(room, "snapshot", (clientId, isFaculty, rollNo) => buildSnapshot(room, clientId, isFaculty, rollNo));
 }
 
 function json(res, status, data) {
@@ -413,7 +455,7 @@ const server = http.createServer(async (req, res) => {
     res.write(": connected\n\n");
 
     room.clients.set(res, { clientId, isFaculty, rollNo });
-    sendSse(res, "snapshot", buildSnapshot(room, clientId, isFaculty));
+    sendSse(res, "snapshot", buildSnapshot(room, clientId, isFaculty, rollNo));
     broadcast(room, "presence", (_cid, fac) => ({
       connectedCount: getUniqueStudentCount(room),
       students: fac ? getRoomStudentsList(room) : undefined
@@ -949,7 +991,7 @@ const server = http.createServer(async (req, res) => {
           }
           sendSse(clientRes, "item_created", {
             item: serializeItem(item, meta.clientId, meta.isFaculty),
-            snapshot: buildSnapshot(room, meta.clientId, meta.isFaculty)
+            snapshot: buildSnapshot(room, meta.clientId, meta.isFaculty, meta.rollNo)
           });
         } catch (_) {
           room.clients.delete(clientRes);
@@ -1117,6 +1159,14 @@ const server = http.createServer(async (req, res) => {
         room.paused = !room.paused;
         broadcastSnapshot(room);
         json(res, 200, { ok: true, roomCode: room.roomCode, paused: room.paused });
+      } else if (action === "start_review") {
+        room.reviewOpen = true;
+        broadcastSnapshot(room);
+        json(res, 200, { ok: true, reviewOpen: true });
+      } else if (action === "close_review") {
+        room.reviewOpen = false;
+        broadcastSnapshot(room);
+        json(res, 200, { ok: true, reviewOpen: false });
       } else if (action === "new_room") {
         let code = randomRoomCode();
         while (rooms.has(code)) code = randomRoomCode();
@@ -1128,6 +1178,58 @@ const server = http.createServer(async (req, res) => {
       } else {
         json(res, 400, { error: "Unknown action." });
       }
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Student End-of-Class Review (1 per Roll No, anonymous score/feedback)
+  if (req.method === "POST" && pathname === "/api/reviews") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room) {
+        json(res, 404, { error: "Room not found." });
+        return;
+      }
+      if (!room.reviewOpen) {
+        json(res, 409, { error: "Session review is not open yet." });
+        return;
+      }
+      const rollNo = normalizeRollNo(body.rollNo);
+      if (!isValidRollNo(rollNo)) {
+        json(res, 400, { error: "Valid Roll No required." });
+        return;
+      }
+      if (room.blockedRolls.has(rollNo)) {
+        json(res, 403, { error: "Restricted Roll No cannot submit a review." });
+        return;
+      }
+      const rating = Number(body.rating);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        json(res, 400, { error: "Choose a rating from 1 to 5 stars." });
+        return;
+      }
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).trim().slice(0, 32)).filter(Boolean).slice(0, 4)
+        : [];
+      const comment = String(body.comment || "").trim().slice(0, 160);
+
+      const entry = { rating, tags, comment, createdAt: Date.now() };
+      room.reviews.set(rollNo, entry);
+
+      // Persist summary stats on Admin-created class if present
+      const cls = db.classes.find((c) => c.roomCode === room.roomCode);
+      if (cls) {
+        const summary = buildReviewSummary(room, null, true);
+        cls.avgRating = summary.avgRating;
+        cls.totalReviews = summary.totalReviews;
+        saveDb();
+      }
+
+      broadcastSnapshot(room);
+      json(res, 201, { ok: true, review: entry });
     } catch (err) {
       json(res, 400, { error: err.message });
     }

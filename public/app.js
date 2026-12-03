@@ -50,6 +50,9 @@
     blockedRolls: [],
     items: [],
     resources: [],
+    review: null,
+    selectedRating: 0,
+    selectedReviewTags: new Set(),
     rectifiedAlertIds: new Set(),
     facultyToken: null,
     facultyName: "",
@@ -118,6 +121,12 @@
   const stuDoubtsCount = document.getElementById("stu-doubts-count");
   const stuResourcesCount = document.getElementById("stu-resources-count");
   const studentResourcesList = document.getElementById("student-resources-list");
+  const studentReviewCard = document.getElementById("student-review-card");
+  const stuReviewDoneBadge = document.getElementById("stu-review-done-badge");
+  const studentReviewForm = document.getElementById("student-review-form");
+  const reviewComment = document.getElementById("review-comment");
+  const btnSubmitReview = document.getElementById("btn-submit-review");
+  const reviewError = document.getElementById("review-error");
 
   const btnTypeMistake = document.getElementById("btn-type-mistake");
   const btnTypeDoubt = document.getElementById("btn-type-doubt");
@@ -148,7 +157,13 @@
   const btnSoundToggle = document.getElementById("btn-sound-toggle");
   const btnPauseToggle = document.getElementById("btn-pause-toggle");
   const btnClearResolved = document.getElementById("btn-clear-resolved");
+  const btnReviewToggle = document.getElementById("btn-review-toggle");
   const btnNewRoom = document.getElementById("btn-new-room");
+  const facReviewPanel = document.getElementById("fac-review-panel");
+  const facReviewAvg = document.getElementById("fac-review-avg");
+  const facReviewCount = document.getElementById("fac-review-count");
+  const facReviewTags = document.getElementById("fac-review-tags");
+  const facReviewComments = document.getElementById("fac-review-comments");
   const urgentBanner = document.getElementById("urgent-banner");
   const urgentBannerTitle = document.getElementById("urgent-banner-title");
   const urgentBannerSub = document.getElementById("urgent-banner-sub");
@@ -454,6 +469,36 @@
     }
 
     renderResourcesList(studentResourcesList, false);
+    renderStudentReview();
+  }
+
+  function renderStudentReview() {
+    const rev = state.review;
+    if (!rev || !rev.open) {
+      studentReviewCard.classList.add("hidden");
+      return;
+    }
+    studentReviewCard.classList.remove("hidden");
+
+    if (rev.myReview) {
+      stuReviewDoneBadge.classList.remove("hidden");
+      btnSubmitReview.textContent = "Update Rating";
+      if (!state.selectedRating) {
+        state.selectedRating = rev.myReview.rating;
+        state.selectedReviewTags = new Set(rev.myReview.tags || []);
+        reviewComment.value = rev.myReview.comment || "";
+      }
+    } else {
+      stuReviewDoneBadge.classList.add("hidden");
+      btnSubmitReview.textContent = "Submit Rating";
+    }
+
+    document.querySelectorAll("[data-star]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.star) === state.selectedRating);
+    });
+    document.querySelectorAll("[data-rtag]").forEach((btn) => {
+      btn.classList.toggle("active", state.selectedReviewTags.has(btn.dataset.rtag));
+    });
   }
 
   function renderFacultyItemCard(it) {
@@ -566,6 +611,38 @@
     if (!studentsModal.classList.contains("hidden")) {
       renderStudentsModal();
     }
+
+    renderFacultyReviewPanel();
+  }
+
+  function renderFacultyReviewPanel() {
+    const rev = state.review;
+    const isOpen = Boolean(rev && rev.open);
+    btnReviewToggle.textContent = isOpen ? "Close Review" : "End & Review";
+    btnReviewToggle.classList.toggle("active", isOpen);
+
+    if (!rev || (!isOpen && rev.totalReviews === 0)) {
+      facReviewPanel.classList.add("hidden");
+      return;
+    }
+    facReviewPanel.classList.remove("hidden");
+    facReviewAvg.textContent = `${(rev.avgRating || 0).toFixed(1)} ★`;
+    facReviewCount.textContent = `${rev.totalReviews} ${rev.totalReviews === 1 ? "rating" : "ratings"}`;
+
+    const tagEntries = Object.entries(rev.tagCounts || {}).sort((a, b) => b[1] - a[1]);
+    facReviewTags.innerHTML = tagEntries.length
+      ? tagEntries.map(([tag, cnt]) => `<span class="review-summary-chip">${esc(tag)} (${cnt})</span>`).join("")
+      : `<span class="muted">${isOpen ? "Waiting for student ratings..." : "No tags selected."}</span>`;
+
+    const comments = rev.comments || [];
+    facReviewComments.innerHTML = comments.length
+      ? comments.map((c) => `
+          <div class="review-comment-item">
+            <span>${esc(c.comment)}</span>
+            <span class="count-pill count-butter">${c.rating} ★</span>
+          </div>
+        `).join("")
+      : "";
   }
 
   function renderStudentsModal() {
@@ -630,6 +707,7 @@
         <div class="admin-card-meta">
           <span>${c.connectedCount} online</span>
           <span>· ${c.studentCount} students listed</span>
+          ${c.totalReviews ? `<span>· <strong>${Number(c.avgRating).toFixed(1)} ★</strong> (${c.totalReviews} reviews)</span>` : ""}
         </div>
       </article>
     `).join("") : `<div class="empty-box">No custom classes created yet. Use the form to create a class session.</div>`;
@@ -771,6 +849,7 @@
       state.blockedRolls = snap.blockedRolls || [];
       state.items = snap.items || [];
       state.resources = snap.resources || [];
+      state.review = snap.review || null;
       renderWorkspace();
     });
 
@@ -785,6 +864,7 @@
         state.blockedRolls = data.snapshot.blockedRolls || [];
         state.items = data.snapshot.items || [];
         state.resources = data.snapshot.resources || [];
+        state.review = data.snapshot.review || null;
       }
       if (data.item && data.item.type === "mistake") {
         playAlertChime();
@@ -1127,9 +1207,56 @@
     state.adminUser = null;
     state.items = [];
     state.resources = [];
+    state.review = null;
+    state.selectedRating = 0;
+    state.selectedReviewTags.clear();
     state.students = [];
     state.blockedRolls = [];
     showScreen("gate");
+  });
+
+  // Student Review Events
+  document.querySelectorAll("[data-star]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedRating = Number(btn.dataset.star);
+      reviewError.classList.add("hidden");
+      renderStudentReview();
+    });
+  });
+
+  document.querySelectorAll("[data-rtag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.rtag;
+      if (state.selectedReviewTags.has(tag)) state.selectedReviewTags.delete(tag);
+      else state.selectedReviewTags.add(tag);
+      renderStudentReview();
+    });
+  });
+
+  studentReviewForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    reviewError.classList.add("hidden");
+    if (!state.selectedRating) {
+      reviewError.textContent = "Please tap 1 to 5 stars first.";
+      reviewError.classList.remove("hidden");
+      return;
+    }
+    btnSubmitReview.disabled = true;
+    try {
+      await apiPost("/api/reviews", {
+        roomCode: state.roomCode,
+        rollNo: state.rollNo,
+        rating: state.selectedRating,
+        tags: Array.from(state.selectedReviewTags),
+        comment: reviewComment.value.trim()
+      });
+      showToast("Thanks for rating today's class!");
+    } catch (err) {
+      reviewError.textContent = err.message;
+      reviewError.classList.remove("hidden");
+    } finally {
+      btnSubmitReview.disabled = false;
+    }
   });
 
   // Student Composer Events
@@ -1261,6 +1388,10 @@
 
   btnPauseToggle.addEventListener("click", () => facultyControl("toggle_pause"));
   btnClearResolved.addEventListener("click", () => facultyControl("clear_resolved"));
+  btnReviewToggle.addEventListener("click", () => {
+    const isOpen = Boolean(state.review && state.review.open);
+    facultyControl(isOpen ? "close_review" : "start_review");
+  });
   btnNewRoom.addEventListener("click", () => facultyControl("new_room"));
   btnQuickRectify.addEventListener("click", () => {
     if (btnQuickRectify.dataset.id) {

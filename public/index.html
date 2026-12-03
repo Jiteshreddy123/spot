@@ -204,6 +204,40 @@
 
     <!-- STUDENT-ONLY WORKSPACE -->
     <main id="student-view" class="hidden">
+      <!-- End-of-Class Review Card (appears automatically when faculty opens review) -->
+      <section class="surface-card review-card hidden" id="student-review-card">
+        <div class="col-head">
+          <div>
+            <h2>Rate Today's Class</h2>
+            <p class="muted">Your rating is anonymous to faculty.</p>
+          </div>
+          <span class="thanks-tag hidden" id="stu-review-done-badge">Submitted</span>
+        </div>
+
+        <form id="student-review-form" class="review-form">
+          <div class="star-row" id="star-row" role="group" aria-label="Class rating">
+            <button type="button" class="star-btn" data-star="1">★ 1</button>
+            <button type="button" class="star-btn" data-star="2">★ 2</button>
+            <button type="button" class="star-btn" data-star="3">★ 3</button>
+            <button type="button" class="star-btn" data-star="4">★ 4</button>
+            <button type="button" class="star-btn" data-star="5">★ 5</button>
+          </div>
+
+          <div class="review-tags" id="review-tags">
+            <button type="button" class="rtag-btn" data-rtag="Clear Explanation">Clear Explanation</button>
+            <button type="button" class="rtag-btn" data-rtag="Good Pace">Good Pace</button>
+            <button type="button" class="rtag-btn" data-rtag="Too Fast">Too Fast</button>
+            <button type="button" class="rtag-btn" data-rtag="More Examples">More Examples</button>
+          </div>
+
+          <div class="review-submit-row">
+            <input type="text" id="review-comment" maxlength="160" placeholder="Optional feedback (e.g. Great visual examples)" />
+            <button type="submit" class="btn btn-mint" id="btn-submit-review">Submit Rating</button>
+          </div>
+          <p class="error-text hidden" id="review-error"></p>
+        </form>
+      </section>
+
       <div class="mobile-tabs" id="student-mobile-tabs" role="tablist">
         <button type="button" class="mobile-tab active" data-stu-tab="compose">Write</button>
         <button type="button" class="mobile-tab" data-stu-tab="doubts">Doubts &amp; Files <span class="tab-count" id="tab-doubts-count">0</span></button>
@@ -331,8 +365,25 @@
           <button type="button" class="btn btn-soft btn-sm active" id="btn-sound-toggle">Chime On</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-pause-toggle">Pause</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-clear-resolved">Clear Fixed</button>
+          <button type="button" class="btn btn-mint btn-sm" id="btn-review-toggle">End &amp; Review</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-new-room">New Room</button>
         </div>
+      </section>
+
+      <!-- Live End-of-Class Review Summary (shown when review is open or has responses) -->
+      <section class="surface-card fac-review-panel hidden" id="fac-review-panel">
+        <div class="col-head">
+          <div class="col-title">
+            <span class="col-dot butter-dot"></span>
+            <h2>Class Session Review</h2>
+          </div>
+          <div class="fac-review-stats">
+            <span class="count-pill count-butter" id="fac-review-avg">0.0 ★</span>
+            <span class="count-pill count-mint" id="fac-review-count">0 ratings</span>
+          </div>
+        </div>
+        <div class="review-tag-summary" id="fac-review-tags"></div>
+        <div id="fac-review-comments" class="feed-list" style="margin-top: 10px;"></div>
       </section>
 
       <div class="urgent-banner hidden" id="urgent-banner" role="alert">
