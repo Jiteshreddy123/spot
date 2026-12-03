@@ -151,7 +151,6 @@
   const facStudentsList = document.getElementById("fac-students-list");
   const facAlertCount = document.getElementById("fac-alert-count");
   const btnCopyLink = document.getElementById("btn-copy-link");
-  const btnShowQr = document.getElementById("btn-show-qr");
   const btnSoundToggle = document.getElementById("btn-sound-toggle");
   const btnPauseMistakes = document.getElementById("btn-pause-mistakes");
   const btnPauseDoubts = document.getElementById("btn-pause-doubts");
@@ -1379,7 +1378,6 @@
   }
 
   roomChip.addEventListener("click", openQrModal);
-  btnShowQr.addEventListener("click", openQrModal);
 
   btnCopyLink.addEventListener("click", async () => {
     await refreshServerInfo(state.roomCode);
