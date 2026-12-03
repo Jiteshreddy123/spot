@@ -142,9 +142,6 @@
   const studentFeed = document.getElementById("student-feed");
 
   // Faculty UI
-  const facRoomCode = document.getElementById("fac-room-code");
-  const facNamePill = document.getElementById("fac-name-pill");
-  const facAssignedName = document.getElementById("fac-assigned-name");
   const btnFacStudents = document.getElementById("btn-fac-students");
   const facConnected = document.getElementById("fac-connected");
   const studentsModal = document.getElementById("students-modal");
@@ -533,14 +530,7 @@
   }
 
   function renderFacultyView() {
-    facRoomCode.textContent = state.roomCode || "----";
     facConnected.textContent = String(state.connectedCount);
-    if (state.facultyName) {
-      facNamePill.classList.remove("hidden");
-      facAssignedName.textContent = state.facultyName;
-    } else {
-      facNamePill.classList.add("hidden");
-    }
 
     const activeMistakes = state.items
       .filter((it) => it.type === "mistake" && it.status !== "resolved")
