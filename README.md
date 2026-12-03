@@ -16,7 +16,7 @@
   - **Share Notes, Text & Files** (`<= 5 MB`) live to the class.
 - **Admin Portal (Login, Sign-Up & Assign Admin)**:
   - Create and manage **Class Sessions** (Room Code, Faculty Code, QR & Join Link)  .
-  - Manage **Faculties**, **Students**, and assign additional **Admins**.
+  - Manage **Faculty**, **Students**, and assign additional **Admins**.
 
 ## Run Locally
 
