@@ -1887,6 +1887,37 @@ html, body {
   gap: 10px;
 }
 
+.col-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-pause-btn {
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.mini-pause-btn:hover {
+  background: var(--butter-bg);
+  border-color: var(--butter-border);
+  color: var(--ink);
+}
+
+.mini-pause-btn.active {
+  background: var(--peach-bg);
+  border-color: var(--peach-border);
+  color: var(--peach-ink);
+}
+
 @media (max-width: 960px) {
   .mobile-tabs {
     display: grid;

@@ -355,7 +355,6 @@
           <button type="button" class="btn btn-doubt btn-sm" id="btn-show-qr">QR &amp; Link</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-copy-link">Copy Link</button>
           <button type="button" class="btn btn-soft btn-sm active" id="btn-sound-toggle">Chime On</button>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-pause-toggle">Pause</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-clear-resolved">Clear Fixed</button>
           <button type="button" class="btn btn-mint btn-sm" id="btn-review-toggle">End &amp; Review</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-new-room">New Room</button>
@@ -404,7 +403,10 @@
               <span class="col-dot peach-dot"></span>
               <h2>Private Board Mistakes</h2>
             </div>
-            <span class="count-pill count-peach" id="fac-mistakes-badge">0</span>
+            <div class="col-head-right">
+              <button type="button" class="mini-pause-btn" id="btn-pause-mistakes">Pause</button>
+              <span class="count-pill count-peach" id="fac-mistakes-badge">0</span>
+            </div>
           </div>
           <div id="fac-mistakes-list" class="feed-list"></div>
         </section>
@@ -415,7 +417,10 @@
               <span class="col-dot sky-dot"></span>
               <h2>Student Doubts</h2>
             </div>
-            <span class="count-pill count-sky" id="fac-doubts-badge">0</span>
+            <div class="col-head-right">
+              <button type="button" class="mini-pause-btn" id="btn-pause-doubts">Pause</button>
+              <span class="count-pill count-sky" id="fac-doubts-badge">0</span>
+            </div>
           </div>
           <div id="fac-doubts-list" class="feed-list"></div>
         </section>

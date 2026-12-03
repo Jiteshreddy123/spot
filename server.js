@@ -139,7 +139,8 @@ function createRoomState(code, pin, className, facultyName) {
     facultyPin: pin || defaultFacultyCode(),
     facultyTokens: new Set(),
     blockedRolls: new Set(),
-    paused: false,
+    pausedMistakes: false,
+    pausedDoubts: false,
     reviewOpen: false,
     reviews: new Map(), // rollNo -> { rating, tags, comment, createdAt }
     items: [], // { id, type, text, rollNo, clientId, status, createdAt, votes: Set<string> }
@@ -276,7 +277,8 @@ function buildSnapshot(room, clientId, isFaculty, rollNo) {
     roomCode: room.roomCode,
     className: room.className,
     facultyName: room.facultyName || "",
-    paused: room.paused,
+    pausedMistakes: room.pausedMistakes,
+    pausedDoubts: room.pausedDoubts,
     connectedCount: getUniqueStudentCount(room),
     students: isFaculty ? getRoomStudentsList(room) : undefined,
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
@@ -936,8 +938,13 @@ const server = http.createServer(async (req, res) => {
         json(res, 404, { error: "Room code not found." });
         return;
       }
-      if (room.paused) {
-        json(res, 423, { error: "Posting is briefly paused by faculty." });
+      const type = body.type === "mistake" ? "mistake" : "doubt";
+      if (type === "mistake" && room.pausedMistakes) {
+        json(res, 423, { error: "Board mistake alerts are paused by faculty." });
+        return;
+      }
+      if (type === "doubt" && room.pausedDoubts) {
+        json(res, 423, { error: "Student doubts are paused by faculty." });
         return;
       }
 
@@ -951,7 +958,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const type = body.type === "mistake" ? "mistake" : "doubt";
       const text = String(body.text || "").trim().slice(0, 180);
       const clientId = String(body.clientId || rollNo).slice(0, 64);
 
@@ -1150,15 +1156,25 @@ const server = http.createServer(async (req, res) => {
       if (action === "clear_resolved") {
         room.items = room.items.filter((it) => it.status !== "resolved");
         broadcastSnapshot(room);
-        json(res, 200, { ok: true, roomCode: room.roomCode, paused: room.paused });
+        json(res, 200, { ok: true, roomCode: room.roomCode });
       } else if (action === "reset_board") {
         room.items = [];
         broadcastSnapshot(room);
-        json(res, 200, { ok: true, roomCode: room.roomCode, paused: room.paused });
-      } else if (action === "toggle_pause") {
-        room.paused = !room.paused;
+        json(res, 200, { ok: true, roomCode: room.roomCode });
+      } else if (action === "toggle_pause_mistakes") {
+        room.pausedMistakes = !room.pausedMistakes;
         broadcastSnapshot(room);
-        json(res, 200, { ok: true, roomCode: room.roomCode, paused: room.paused });
+        json(res, 200, { ok: true, pausedMistakes: room.pausedMistakes });
+      } else if (action === "toggle_pause_doubts") {
+        room.pausedDoubts = !room.pausedDoubts;
+        broadcastSnapshot(room);
+        json(res, 200, { ok: true, pausedDoubts: room.pausedDoubts });
+      } else if (action === "toggle_pause") {
+        const next = !(room.pausedMistakes && room.pausedDoubts);
+        room.pausedMistakes = next;
+        room.pausedDoubts = next;
+        broadcastSnapshot(room);
+        json(res, 200, { ok: true, pausedMistakes: room.pausedMistakes, pausedDoubts: room.pausedDoubts });
       } else if (action === "start_review") {
         room.reviewOpen = true;
         broadcastSnapshot(room);

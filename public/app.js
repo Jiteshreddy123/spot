@@ -44,7 +44,8 @@
     postType: "mistake",
     roomCode: "",
     defaultRoomCode: "",
-    paused: false,
+    pausedMistakes: false,
+    pausedDoubts: false,
     connectedCount: 0,
     students: [],
     blockedRolls: [],
@@ -152,7 +153,8 @@
   const btnCopyLink = document.getElementById("btn-copy-link");
   const btnShowQr = document.getElementById("btn-show-qr");
   const btnSoundToggle = document.getElementById("btn-sound-toggle");
-  const btnPauseToggle = document.getElementById("btn-pause-toggle");
+  const btnPauseMistakes = document.getElementById("btn-pause-mistakes");
+  const btnPauseDoubts = document.getElementById("btn-pause-doubts");
   const btnClearResolved = document.getElementById("btn-clear-resolved");
   const btnReviewToggle = document.getElementById("btn-review-toggle");
   const btnNewRoom = document.getElementById("btn-new-room");
@@ -322,6 +324,25 @@
       sendBtn.querySelector("span").textContent = "Post to Class";
     }
     renderQuickChips();
+    syncStudentPauseState();
+  }
+
+  function syncStudentPauseState() {
+    if (state.role !== "student") return;
+    const isPaused = state.postType === "mistake" ? state.pausedMistakes : state.pausedDoubts;
+    if (isPaused) {
+      postInput.disabled = true;
+      sendBtn.disabled = true;
+      postFeedback.textContent = state.postType === "mistake"
+        ? "Board mistake alerts are paused by faculty."
+        : "Student doubts are paused by faculty.";
+    } else {
+      postInput.disabled = false;
+      sendBtn.disabled = false;
+      if (postFeedback.textContent.includes("paused by faculty")) {
+        postFeedback.textContent = "";
+      }
+    }
   }
 
   function statusBadgeHtml(item) {
@@ -551,8 +572,10 @@
     tabMistakesCount.textContent = String(activeMistakes.length);
     tabFacDoubtsCount.textContent = String(activeDoubts.length);
 
-    btnPauseToggle.textContent = state.paused ? "Resume" : "Pause";
-    btnPauseToggle.classList.toggle("active", state.paused);
+    btnPauseMistakes.textContent = state.pausedMistakes ? "Resume" : "Pause";
+    btnPauseMistakes.classList.toggle("active", state.pausedMistakes);
+    btnPauseDoubts.textContent = state.pausedDoubts ? "Resume" : "Pause";
+    btnPauseDoubts.classList.toggle("active", state.pausedDoubts);
 
     if (activeMistakes.length > 0) {
       const top = activeMistakes[0];
@@ -792,17 +815,7 @@
       identityPill.textContent = `Roll ${state.rollNo}`;
       registeredRollNote.innerHTML = `Roll <strong>${esc(state.rollNo)}</strong>`;
 
-      if (state.paused) {
-        postInput.disabled = true;
-        sendBtn.disabled = true;
-        postFeedback.textContent = "Posting is briefly paused by faculty.";
-      } else {
-        postInput.disabled = false;
-        sendBtn.disabled = false;
-        if (postFeedback.textContent === "Posting is briefly paused by faculty.") {
-          postFeedback.textContent = "";
-        }
-      }
+      syncStudentPauseState();
       renderStudentFeed();
     } else if (state.role === "faculty") {
       identityPill.classList.remove("hidden", "student", "admin");
@@ -833,7 +846,8 @@
       const snap = JSON.parse(e.data);
       state.roomCode = snap.roomCode;
       if (snap.facultyName && !state.facultyName) state.facultyName = snap.facultyName;
-      state.paused = snap.paused;
+      state.pausedMistakes = Boolean(snap.pausedMistakes);
+      state.pausedDoubts = Boolean(snap.pausedDoubts);
       state.connectedCount = snap.connectedCount;
       state.students = snap.students || [];
       state.blockedRolls = snap.blockedRolls || [];
@@ -848,7 +862,8 @@
       if (data.snapshot) {
         state.roomCode = data.snapshot.roomCode;
         if (data.snapshot.facultyName && !state.facultyName) state.facultyName = data.snapshot.facultyName;
-        state.paused = data.snapshot.paused;
+        state.pausedMistakes = Boolean(data.snapshot.pausedMistakes);
+        state.pausedDoubts = Boolean(data.snapshot.pausedDoubts);
         state.connectedCount = data.snapshot.connectedCount;
         state.students = data.snapshot.students || [];
         state.blockedRolls = data.snapshot.blockedRolls || [];
@@ -1376,7 +1391,8 @@
     }
   });
 
-  btnPauseToggle.addEventListener("click", () => facultyControl("toggle_pause"));
+  btnPauseMistakes.addEventListener("click", () => facultyControl("toggle_pause_mistakes"));
+  btnPauseDoubts.addEventListener("click", () => facultyControl("toggle_pause_doubts"));
   btnClearResolved.addEventListener("click", () => facultyControl("clear_resolved"));
   btnReviewToggle.addEventListener("click", () => {
     const isOpen = Boolean(state.review && state.review.open);
