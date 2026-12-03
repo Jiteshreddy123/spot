@@ -477,11 +477,17 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && pathname === "/api/admin/signup") {
     try {
       const body = await parseJsonBody(req);
+      // Lock public admin signup once an initial admin exists unless ADMIN_SETUP_KEY is supplied
+      const setupKey = (process.env.ADMIN_SETUP_KEY || "").trim();
+      if (db.admins.length > 0 && (!setupKey || String(body.setupKey || "").trim() !== setupKey)) {
+        json(res, 403, { error: "Admin portal already initialized. Ask an existing Admin to assign your account." });
+        return;
+      }
       const name = String(body.name || "").trim().slice(0, 60);
       const username = String(body.username || "").trim().toLowerCase().slice(0, 60);
       const password = String(body.password || "");
-      if (!name || !username || password.length < 4) {
-        json(res, 400, { error: "Name, username/email, and password (4+ chars) are required." });
+      if (!name || !username || password.trim().length < 4) {
+        json(res, 400, { error: "Name, username/email, and non-blank password (4+ chars) are required." });
         return;
       }
       if (db.admins.some((a) => a.username === username)) {
@@ -559,8 +565,8 @@ const server = http.createServer(async (req, res) => {
       const name = String(body.name || "").trim().slice(0, 60);
       const username = String(body.username || "").trim().toLowerCase().slice(0, 60);
       const password = String(body.password || "");
-      if (!name || !username || password.length < 4) {
-        json(res, 400, { error: "Name, username/email, and password (4+ chars) required." });
+      if (!name || !username || password.trim().length < 4) {
+        json(res, 400, { error: "Name, username/email, and non-blank password (4+ chars) required." });
         return;
       }
       if (db.admins.some((a) => a.username === username)) {
@@ -596,7 +602,12 @@ const server = http.createServer(async (req, res) => {
       }
       const name = String(body.name || "").trim().slice(0, 60);
       const department = String(body.department || "").trim().slice(0, 50) || "General";
-      const code = String(body.code || "").trim() || String(crypto.randomInt(1000, 10000));
+      const rawCode = String(body.code || "").trim();
+      if (rawCode && !/^[A-Za-z0-9]{4,10}$/.test(rawCode)) {
+        json(res, 400, { error: "Faculty Code must be 4–10 letters or numbers." });
+        return;
+      }
+      const code = rawCode || String(crypto.randomInt(1000, 10000));
       if (!name) {
         json(res, 400, { error: "Faculty name is required." });
         return;
@@ -658,7 +669,12 @@ const server = http.createServer(async (req, res) => {
 
       const facultyId = String(body.facultyId || "").trim();
       const matchedFac = db.faculties.find((f) => f.id === facultyId);
-      const facultyCode = String(body.facultyCode || "").trim() || (matchedFac ? matchedFac.code : defaultFacultyCode());
+      const rawFacCode = String(body.facultyCode || "").trim();
+      if (rawFacCode && !/^[A-Za-z0-9]{4,10}$/.test(rawFacCode)) {
+        json(res, 400, { error: "Custom Faculty Code must be 4–10 letters or numbers." });
+        return;
+      }
+      const facultyCode = rawFacCode || (matchedFac ? matchedFac.code : defaultFacultyCode());
       const facultyName = matchedFac ? matchedFac.name : (String(body.facultyName || "").trim() || "Assigned Faculty");
 
       const cls = {
@@ -853,6 +869,10 @@ const server = http.createServer(async (req, res) => {
       if (dataBase64 && rawFileName) {
         const cleanB64 = dataBase64.includes(",") ? dataBase64.split(",")[1] : dataBase64;
         const buf = Buffer.from(cleanB64, "base64");
+        if (buf.length === 0) {
+          json(res, 400, { error: "Attached file is empty or invalid." });
+          return;
+        }
         if (buf.length > 5 * 1024 * 1024) {
           json(res, 413, { error: "File must be 5 MB or smaller." });
           return;
@@ -1022,7 +1042,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const rollNo = normalizeRollNo(body.rollNo);
-      if (rollNo && room.blockedRolls.has(rollNo)) {
+      if (!isValidRollNo(rollNo)) {
+        json(res, 400, { error: "Valid Roll No is required to vote." });
+        return;
+      }
+      if (room.blockedRolls.has(rollNo)) {
         json(res, 403, { error: "Your Roll No is restricted in this session." });
         return;
       }

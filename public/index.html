@@ -116,7 +116,7 @@
         <form id="student-enter-form" class="auth-form">
           <label class="field">
             <span>Roll Number</span>
-            <input type="text" id="student-roll-input" maxlength="20" placeholder="e.g. 23CSD041" autocomplete="off" required />
+            <input type="text" id="student-roll-input" minlength="2" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9\-\/]{0,18}[A-Za-z0-9]" placeholder="e.g. 23CSD041" autocomplete="off" required />
           </label>
           <div class="room-inline-row" id="student-room-pill-row">
             <span class="muted">Joining <strong class="mono" id="student-room-label">Room ----</strong></span>
@@ -194,7 +194,7 @@
           </label>
           <label class="field">
             <span>Password (4+ chars)</span>
-            <input type="password" id="admin-signup-pass" maxlength="60" placeholder="Create password" required />
+            <input type="password" id="admin-signup-pass" minlength="4" maxlength="60" placeholder="Create password" required />
           </label>
           <p class="error-text hidden" id="admin-signup-error"></p>
           <button type="submit" class="btn btn-mint btn-full">Create Admin Account →</button>
@@ -511,7 +511,7 @@
               </label>
               <label class="field">
                 <span>Faculty Code (optional)</span>
-                <input type="text" id="adm-cls-pin" class="mono" maxlength="10" placeholder="Auto / Faculty" />
+                <input type="password" id="adm-cls-pin" class="mono" minlength="4" maxlength="10" placeholder="Auto / Faculty" />
               </label>
             </div>
             <button type="submit" class="btn btn-mint btn-full">Create Class Session</button>
@@ -541,7 +541,7 @@
             </label>
             <label class="field">
               <span>Faculty Code (4+ chars)</span>
-              <input type="text" id="adm-fac-code" class="mono" maxlength="10" placeholder="Auto if empty" />
+              <input type="password" id="adm-fac-code" class="mono" minlength="4" maxlength="10" placeholder="Auto if empty" />
             </label>
             <button type="submit" class="btn btn-lav btn-full">Add Faculty</button>
           </form>
@@ -562,7 +562,7 @@
           <form id="adm-student-form" class="auth-form">
             <label class="field">
               <span>Roll Number</span>
-              <input type="text" id="adm-stu-roll" class="mono" maxlength="20" placeholder="e.g. 23CSD041" required />
+              <input type="text" id="adm-stu-roll" class="mono" minlength="2" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9\-\/]{0,18}[A-Za-z0-9]" placeholder="e.g. 23CSD041" required />
             </label>
             <label class="field">
               <span>Student Name</span>
@@ -599,7 +599,7 @@
             </label>
             <label class="field">
               <span>Password (4+ chars)</span>
-              <input type="password" id="adm-new-pass" maxlength="60" placeholder="Assign password" required />
+              <input type="password" id="adm-new-pass" minlength="4" maxlength="60" placeholder="Assign password" required />
             </label>
             <button type="submit" class="btn btn-mint btn-full">Assign as Admin</button>
           </form>

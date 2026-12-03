@@ -242,7 +242,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function formatTime(ts) {
@@ -389,7 +390,7 @@
           <span class="file-meta">${r.fileName ? `${esc(r.fileName)} (${formatBytes(r.fileSize)})` : "Text Note"}</span>
           <div class="fac-actions">
             ${r.noteText ? `<button type="button" class="btn btn-soft btn-sm" data-copy-note="${r.id}">Copy Text</button>` : ""}
-            ${r.downloadUrl ? `<a class="btn btn-white btn-sm" href="${esc(r.downloadUrl)}" download="${esc(r.fileName || "file")}">Download</a>` : ""}
+            ${r.downloadUrl && String(r.downloadUrl).startsWith("/api/resources/") ? `<a class="btn btn-white btn-sm" href="${esc(r.downloadUrl)}" download="${esc(r.fileName || "file")}">Download</a>` : ""}
             ${isFaculty ? `<button type="button" class="btn btn-soft btn-sm" data-del-res="${r.id}">Remove</button>` : ""}
           </div>
         </div>
