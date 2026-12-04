@@ -21,6 +21,7 @@
     lastQuestionId: null,
     multiSelected: new Set(),
     es: null,
+    pollTimer: null,
     timerRaf: null
   };
 
@@ -113,7 +114,37 @@
     window.location.href = qs;
   });
 
+  function stopQuizPollingFallback() {
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function startQuizPollingFallback(queryString) {
+    if (state.pollTimer) return;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/snapshot?${queryString}`);
+        if (res.status === 403) {
+          stopQuizPollingFallback();
+          alert("You were removed from this class session by the faculty.");
+          window.location.href = "/";
+          return;
+        }
+        if (res.ok) {
+          const snap = await res.json();
+          state.quiz = snap.quiz || null;
+          renderArena();
+        }
+      } catch (_) {}
+    };
+    poll();
+    state.pollTimer = setInterval(poll, 2500);
+  }
+
   function connectQuizStream() {
+    stopQuizPollingFallback();
     if (state.es) state.es.close();
     const qs = new URLSearchParams({
       room: state.roomCode,
@@ -124,19 +155,26 @@
     if (state.role === "faculty" && state.facultyToken) {
       qs.set("facultyToken", state.facultyToken);
     }
-    const es = new EventSource(`/api/stream?${qs.toString()}`);
+    const queryString = qs.toString();
+    const es = new EventSource(`/api/stream?${queryString}`);
     state.es = es;
 
     es.addEventListener("snapshot", (e) => {
+      stopQuizPollingFallback();
       const snap = JSON.parse(e.data);
       state.quiz = snap.quiz || null;
       renderArena();
     });
 
     es.addEventListener("kicked", () => {
+      stopQuizPollingFallback();
       alert("You were removed from this class session by the faculty.");
       window.location.href = "/";
     });
+
+    es.onerror = () => {
+      startQuizPollingFallback(queryString);
+    };
   }
 
   function updateTimers() {

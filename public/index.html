@@ -277,6 +277,10 @@
             <span>Password (4+ chars)</span>
             <input type="password" id="admin-signup-pass" minlength="4" maxlength="60" placeholder="Create password" required />
           </label>
+          <label class="field hidden" id="admin-setup-key-field">
+            <span>Admin Setup Key</span>
+            <input type="password" id="admin-signup-setup-key" maxlength="100" placeholder="Enter deployment ADMIN_SETUP_KEY" autocomplete="off" />
+          </label>
           <p class="error-text hidden" id="admin-signup-error"></p>
           <button type="submit" class="btn btn-mint btn-full">Create App Creator Account →</button>
         </form>

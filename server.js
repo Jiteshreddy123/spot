@@ -31,7 +31,7 @@ const zlib = require("zlib");
 const PORT = Number(process.env.PORT) || 3000;
 const ENV_FACULTY_CODE = (process.env.FACULTY_CODE || "").trim();
 const PUBLIC_DIR = path.join(__dirname, "public");
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 const DB_PATH = path.join(DATA_DIR, "db.json");
 
@@ -130,7 +130,7 @@ function sanitizeFileName(name) {
   return base.slice(0, 80) || "attachment";
 }
 
-// Persistent JSON Store for Admin, Classes, Faculties, and Students
+// Persistent JSON Store for Admin, Classes, Faculties, Students, Sessions & Live Rooms
 function loadDb() {
   try {
     if (fs.existsSync(DB_PATH)) {
@@ -139,54 +139,177 @@ function loadDb() {
         admins: Array.isArray(parsed.admins) ? parsed.admins : [],
         faculties: Array.isArray(parsed.faculties) ? parsed.faculties : [],
         students: Array.isArray(parsed.students) ? parsed.students : [],
-        classes: Array.isArray(parsed.classes) ? parsed.classes : []
+        classes: Array.isArray(parsed.classes) ? parsed.classes : [],
+        defaultRoomCode: typeof parsed.defaultRoomCode === "string" ? parsed.defaultRoomCode : "",
+        adminSessions: Array.isArray(parsed.adminSessions) ? parsed.adminSessions : [],
+        roomsState: parsed.roomsState && typeof parsed.roomsState === "object" ? parsed.roomsState : {}
       };
     }
   } catch (_) {}
-  return { admins: [], faculties: [], students: [], classes: [] };
+  return { admins: [], faculties: [], students: [], classes: [], defaultRoomCode: "", adminSessions: [], roomsState: {} };
 }
 
 const db = loadDb();
-const adminTokens = new Map(); // token -> { adminId, username, name }
+const adminTokens = new Map(); // token -> { adminId, username, name, role, collegeName, createdAt }
+const rooms = new Map();
+let saveTimer = null;
 
-function saveDb() {
-  try {
-    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf8");
-  } catch (_) {}
-}
-
-function createRoomState(code, pin, className, facultyName) {
+function serializeQuizForDisk(quiz) {
+  if (!quiz) return null;
   return {
-    roomCode: code,
-    className: className || `Class ${code}`,
-    facultyName: facultyName || "",
-    facultyPin: pin || defaultFacultyCode(),
-    facultyTokens: new Set(),
-    blockedRolls: new Set(),
-    pausedMistakes: false,
-    pausedDoubts: false,
-    reviewOpen: false,
-    reviews: new Map(), // rollNo -> { rating, tags, comment, createdAt }
-    aiDoubtStatus: null, // null | { state: 'running'|'done'|'error'|'no_key', answeredCount, message }
-    quiz: null, // { id, title, difficulty, questionModel, generator, sourceLabel, launched, createdAt, questions, submissions }
-    items: [], // { id, type, text, rollNo, clientId, status, createdAt, votes: Set<string> }
-    resources: [], // { id, title, noteText, fileName, fileSize, storedName, createdAt }
-    clients: new Map(), // res -> { clientId, isFaculty }
-    lastPostAt: new Map(),
-    lastActiveAt: Date.now()
+    id: quiz.id,
+    title: quiz.title,
+    difficulty: quiz.difficulty,
+    questionModel: quiz.questionModel,
+    generator: quiz.generator,
+    sourceLabel: quiz.sourceLabel,
+    launched: Boolean(quiz.launched),
+    timePerQuestion: quiz.timePerQuestion || 20,
+    phase: quiz.phase || "draft",
+    currentIndex: quiz.currentIndex || 0,
+    questionStartedAt: quiz.questionStartedAt || null,
+    questionEndsAt: quiz.questionEndsAt || null,
+    createdAt: quiz.createdAt,
+    questions: Array.isArray(quiz.questions) ? quiz.questions : [],
+    questionAnswers: Array.from((quiz.questionAnswers || new Map()).entries()).map(([qId, qMap]) => [
+      qId,
+      Array.from(qMap.entries())
+    ]),
+    scoredQuestions: Array.from(quiz.scoredQuestions || []),
+    leaderboard: Array.from((quiz.leaderboard || new Map()).entries()),
+    submissions: Array.from((quiz.submissions || new Map()).entries())
   };
 }
 
-const rooms = new Map();
+function hydrateQuizFromDisk(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const qAnswers = new Map();
+  if (Array.isArray(raw.questionAnswers)) {
+    for (const [qId, entries] of raw.questionAnswers) {
+      qAnswers.set(qId, new Map(Array.isArray(entries) ? entries : []));
+    }
+  }
+  return {
+    ...raw,
+    questionAnswers: qAnswers,
+    scoredQuestions: new Set(Array.isArray(raw.scoredQuestions) ? raw.scoredQuestions : []),
+    leaderboard: new Map(Array.isArray(raw.leaderboard) ? raw.leaderboard : []),
+    submissions: new Map(Array.isArray(raw.submissions) ? raw.submissions : [])
+  };
+}
 
-// Hydrate any Admin-created classes on boot, plus ensure a default active class exists
+function serializeRoomForDisk(room) {
+  return {
+    roomCode: room.roomCode,
+    className: room.className,
+    facultyName: room.facultyName || "",
+    facultyPin: room.facultyPin,
+    facultyTokens: Array.from(room.facultyTokens).slice(-40),
+    blockedRolls: Array.from(room.blockedRolls),
+    pausedMistakes: Boolean(room.pausedMistakes),
+    pausedDoubts: Boolean(room.pausedDoubts),
+    reviewOpen: Boolean(room.reviewOpen),
+    reviews: Array.from(room.reviews.entries()),
+    aiDoubtStatus: room.aiDoubtStatus && room.aiDoubtStatus.state === "running" ? null : (room.aiDoubtStatus || null),
+    quiz: serializeQuizForDisk(room.quiz),
+    items: room.items.map((it) => ({ ...it, votes: Array.from(it.votes || []) })),
+    resources: room.resources,
+    lastActiveAt: room.lastActiveAt || Date.now()
+  };
+}
+
+function createRoomState(code, pin, className, facultyName, saved = null) {
+  const room = {
+    roomCode: code,
+    className: (saved && saved.className) || className || `Class ${code}`,
+    facultyName: (saved && saved.facultyName) || facultyName || "",
+    facultyPin: pin || (saved && saved.facultyPin) || defaultFacultyCode(),
+    facultyTokens: new Set(Array.isArray(saved?.facultyTokens) ? saved.facultyTokens : []),
+    blockedRolls: new Set(Array.isArray(saved?.blockedRolls) ? saved.blockedRolls : []),
+    pausedMistakes: Boolean(saved?.pausedMistakes),
+    pausedDoubts: Boolean(saved?.pausedDoubts),
+    reviewOpen: Boolean(saved?.reviewOpen),
+    reviews: new Map(Array.isArray(saved?.reviews) ? saved.reviews : []), // rollNo -> { rating, tags, comment, createdAt }
+    aiDoubtStatus: saved?.aiDoubtStatus || null,
+    quiz: hydrateQuizFromDisk(saved?.quiz),
+    items: Array.isArray(saved?.items)
+      ? saved.items.map((it) => ({ ...it, votes: new Set(Array.isArray(it.votes) ? it.votes : []) }))
+      : [],
+    resources: Array.isArray(saved?.resources) ? saved.resources : [],
+    clients: new Map(), // res -> { clientId, isFaculty }
+    lastPostAt: new Map(),
+    lastActiveAt: saved?.lastActiveAt || Date.now()
+  };
+  return room;
+}
+
+function saveDb() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+    const validAdminSessions = Array.from(adminTokens.entries())
+      .filter(([, meta]) => !meta.createdAt || now - meta.createdAt <= maxAgeMs)
+      .slice(-80);
+    const roomsState = {};
+    for (const [code, room] of rooms.entries()) {
+      roomsState[code] = serializeRoomForDisk(room);
+    }
+    const payload = {
+      admins: db.admins,
+      faculties: db.faculties,
+      students: db.students,
+      classes: db.classes,
+      defaultRoomCode,
+      adminSessions: validAdminSessions,
+      roomsState
+    };
+    const tmpPath = `${DB_PATH}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
+    try {
+      fs.renameSync(tmpPath, DB_PATH);
+    } catch (_) {
+      fs.writeFileSync(DB_PATH, JSON.stringify(payload, null, 2), "utf8");
+      try { fs.unlinkSync(tmpPath); } catch (_e) {}
+    }
+  } catch (_) {}
+}
+
+function scheduleSaveDb() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveDb();
+  }, 120);
+  if (saveTimer.unref) saveTimer.unref();
+}
+
+for (const [token, meta] of db.adminSessions) {
+  if (token && meta) adminTokens.set(token, meta);
+}
+
+// Hydrate Admin-created classes + any persisted live room state on boot
 for (const cls of db.classes) {
   if (cls.roomCode && cls.active !== false) {
-    rooms.set(cls.roomCode, createRoomState(cls.roomCode, cls.facultyCode, cls.name, cls.facultyName));
+    const saved = db.roomsState[cls.roomCode] || null;
+    rooms.set(cls.roomCode, createRoomState(cls.roomCode, cls.facultyCode, cls.name, cls.facultyName, saved));
+  }
+}
+for (const [code, saved] of Object.entries(db.roomsState || {})) {
+  if (!rooms.has(code) && saved && saved.roomCode) {
+    rooms.set(code, createRoomState(code, saved.facultyPin, saved.className, saved.facultyName, saved));
   }
 }
 
-let defaultRoomCode = db.classes.find((c) => c.active !== false)?.roomCode || randomRoomCode();
+let defaultRoomCode =
+  (db.defaultRoomCode && rooms.has(db.defaultRoomCode) && db.defaultRoomCode) ||
+  db.classes.find((c) => c.active !== false)?.roomCode ||
+  Array.from(rooms.keys())[0] ||
+  randomRoomCode();
 if (!rooms.has(defaultRoomCode)) {
   const pin = defaultFacultyCode();
   rooms.set(defaultRoomCode, createRoomState(defaultRoomCode, pin, "Live Lecture"));
@@ -366,6 +489,12 @@ function scheduleQuizTimer(room) {
     }
   }, delay);
   if (room._quizTimer.unref) room._quizTimer.unref();
+}
+
+for (const restoredRoom of rooms.values()) {
+  if (restoredRoom.quiz && restoredRoom.quiz.launched && restoredRoom.quiz.phase === "question") {
+    scheduleQuizTimer(restoredRoom);
+  }
 }
 
 function buildQuizForSnapshot(room, rollNo, isFaculty) {
@@ -732,6 +861,7 @@ function broadcast(room, event, payloadBuilder) {
 
 function broadcastSnapshot(room, immediate = false) {
   if (!room) return;
+  scheduleSaveDb();
   if (immediate) {
     if (room._broadcastTimer) {
       clearTimeout(room._broadcastTimer);
@@ -746,6 +876,56 @@ function broadcastSnapshot(room, immediate = false) {
     broadcast(room, "snapshot", (clientId, isFaculty, rollNo) => buildSnapshot(room, clientId, isFaculty, rollNo));
   }, 50);
   if (room._broadcastTimer.unref) room._broadcastTimer.unref();
+}
+
+const authAttempts = new Map(); // `${bucket}:${ip}` -> { count, resetAt }
+
+function getClientIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.socket.remoteAddress || "unknown";
+}
+
+function checkAuthRateLimit(req, bucket, limit = 15, windowMs = 60000) {
+  const key = `${bucket}:${getClientIp(req)}`;
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || now >= entry.resetAt) {
+    if (authAttempts.size > 2000) {
+      for (const [k, v] of authAttempts.entries()) {
+        if (now >= v.resetAt) authAttempts.delete(k);
+      }
+    }
+    return { allowed: true, key };
+  }
+  return { allowed: entry.count < limit, key };
+}
+
+function recordAuthFailure(key, windowMs = 60000) {
+  const now = Date.now();
+  const prev = authAttempts.get(key);
+  if (!prev || now >= prev.resetAt) {
+    authAttempts.set(key, { count: 1, resetAt: now + windowMs });
+  } else {
+    prev.count += 1;
+  }
+}
+
+function clearAuthFailures(key) {
+  authAttempts.delete(key);
+}
+
+function resolveRoomRequestContext(reqUrl) {
+  const reqCode = (reqUrl.searchParams.get("room") || defaultRoomCode).trim().toUpperCase();
+  const clientId = (reqUrl.searchParams.get("clientId") || "").slice(0, 64);
+  const rollNo = normalizeRollNo(reqUrl.searchParams.get("rollNo"));
+  const facultyToken = (reqUrl.searchParams.get("facultyToken") || "").trim();
+  const room = getRoom(reqCode);
+  if (!room) return { errorStatus: 404, error: "Room code not found. Check the code on the board." };
+  const isFaculty = Boolean(facultyToken && room.facultyTokens.has(facultyToken));
+  if (!isFaculty && rollNo && room.blockedRolls.has(rollNo)) {
+    return { errorStatus: 403, error: `Roll No ${rollNo} was removed from this session.` };
+  }
+  return { room, clientId, rollNo, isFaculty };
 }
 
 function json(res, status, data) {
@@ -906,6 +1086,7 @@ const server = http.createServer(async (req, res) => {
       defaultRoomCode,
       port: PORT,
       primaryUrl: `${origin}/?room=${room.roomCode}`,
+      setupKeyRequired: Boolean((process.env.ADMIN_SETUP_KEY || "").trim()),
       classes: db.classes.filter((c) => c.active !== false).map((c) => ({
         roomCode: c.roomCode,
         name: c.name
@@ -914,24 +1095,25 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // HTTP Polling fallback snapshot endpoint (matches SSE snapshot schema)
+  if (req.method === "GET" && pathname === "/api/snapshot") {
+    const ctx = resolveRoomRequestContext(reqUrl);
+    if (ctx.errorStatus) {
+      json(res, ctx.errorStatus, { error: ctx.error });
+      return;
+    }
+    json(res, 200, buildSnapshot(ctx.room, ctx.clientId, ctx.isFaculty, ctx.rollNo));
+    return;
+  }
+
   // Real-time event stream
   if (req.method === "GET" && pathname === "/api/stream") {
-    const reqCode = (reqUrl.searchParams.get("room") || defaultRoomCode).trim().toUpperCase();
-    const clientId = (reqUrl.searchParams.get("clientId") || "").slice(0, 64);
-    const rollNo = normalizeRollNo(reqUrl.searchParams.get("rollNo"));
-    const facultyToken = (reqUrl.searchParams.get("facultyToken") || "").trim();
-    const room = getRoom(reqCode);
-
-    if (!room) {
-      json(res, 404, { error: "Room code not found. Check the code on the board." });
+    const ctx = resolveRoomRequestContext(reqUrl);
+    if (ctx.errorStatus) {
+      json(res, ctx.errorStatus, { error: ctx.error });
       return;
     }
-
-    const isFaculty = Boolean(facultyToken && room.facultyTokens.has(facultyToken));
-    if (!isFaculty && rollNo && room.blockedRolls.has(rollNo)) {
-      json(res, 403, { error: `Roll No ${rollNo} was removed from this session.` });
-      return;
-    }
+    const { room, clientId, rollNo, isFaculty } = ctx;
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -961,10 +1143,27 @@ const server = http.createServer(async (req, res) => {
   // ==================== ADMIN AUTH & MANAGEMENT ====================
   if (req.method === "POST" && pathname === "/api/admin/signup") {
     try {
+      const rate = checkAuthRateLimit(req, "admin_signup");
+      if (!rate.allowed) {
+        json(res, 429, { error: "Too many signup attempts. Please wait a minute." });
+        return;
+      }
       const body = await parseJsonBody(req);
-      // Lock public admin signup once an initial admin exists unless ADMIN_SETUP_KEY is supplied
+      // Lock public admin signup if ADMIN_SETUP_KEY is configured, or once an initial admin exists
       const setupKey = (process.env.ADMIN_SETUP_KEY || "").trim();
-      if (db.admins.length > 0 && (!setupKey || String(body.setupKey || "").trim() !== setupKey)) {
+      const suppliedKey = String(body.setupKey || "").trim();
+      if (setupKey) {
+        if (suppliedKey !== setupKey) {
+          recordAuthFailure(rate.key);
+          json(res, 403, {
+            error: db.admins.length > 0
+              ? "Admin portal already initialized. Valid Setup Key required."
+              : "Valid Admin Setup Key is required to initialize App Creator."
+          });
+          return;
+        }
+      } else if (db.admins.length > 0) {
+        recordAuthFailure(rate.key);
         json(res, 403, { error: "Admin portal already initialized. Ask an existing Admin to assign your account." });
         return;
       }
@@ -979,6 +1178,7 @@ const server = http.createServer(async (req, res) => {
         json(res, 409, { error: "An admin with that username/email already exists." });
         return;
       }
+      clearAuthFailures(rate.key);
       const { salt, hash } = hashPassword(password);
       const admin = {
         id: crypto.randomBytes(6).toString("hex"),
@@ -992,7 +1192,6 @@ const server = http.createServer(async (req, res) => {
         createdAt: Date.now()
       };
       db.admins.push(admin);
-      saveDb();
 
       const token = crypto.randomBytes(20).toString("hex");
       adminTokens.set(token, {
@@ -1000,8 +1199,10 @@ const server = http.createServer(async (req, res) => {
         username: admin.username,
         name: admin.name,
         role: "creator",
-        collegeName: admin.collegeName
+        collegeName: admin.collegeName,
+        createdAt: Date.now()
       });
+      saveDb();
       json(res, 201, {
         ok: true,
         token,
@@ -1015,19 +1216,27 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && pathname === "/api/admin/login") {
     try {
+      const rate = checkAuthRateLimit(req, "admin_login");
+      if (!rate.allowed) {
+        json(res, 429, { error: "Too many login attempts. Please wait a minute." });
+        return;
+      }
       const body = await parseJsonBody(req);
       const username = String(body.username || "").trim().toLowerCase();
       const password = String(body.password || "");
       const idx = db.admins.findIndex((a) => a.username === username);
       const admin = idx >= 0 ? db.admins[idx] : null;
       if (!admin || !verifyPassword(password, admin.salt, admin.hash)) {
+        recordAuthFailure(rate.key);
         json(res, 401, { error: "Invalid username/email or password." });
         return;
       }
+      clearAuthFailures(rate.key);
       const role = resolveAdminRole(admin, idx);
       const collegeName = admin.collegeName || (role === "creator" ? "App Creator" : "College Campus");
       const token = crypto.randomBytes(20).toString("hex");
-      adminTokens.set(token, { adminId: admin.id, username: admin.username, name: admin.name, role, collegeName });
+      adminTokens.set(token, { adminId: admin.id, username: admin.username, name: admin.name, role, collegeName, createdAt: Date.now() });
+      saveDb();
       json(res, 200, {
         ok: true,
         token,
@@ -1315,6 +1524,11 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && pathname === "/api/faculty/auth") {
     try {
+      const rate = checkAuthRateLimit(req, "faculty_auth", 20, 60000);
+      if (!rate.allowed) {
+        json(res, 429, { error: "Too many Faculty Code attempts. Please wait a minute." });
+        return;
+      }
       const body = await parseJsonBody(req);
       const room = getRoom(body.roomCode || defaultRoomCode);
       if (!room) {
@@ -1324,9 +1538,11 @@ const server = http.createServer(async (req, res) => {
       const pin = String(body.pin || "").trim();
       const matchedFaculty = db.faculties.find((f) => f.code === pin);
       if (!pin || (pin !== room.facultyPin && !matchedFaculty)) {
+        recordAuthFailure(rate.key);
         json(res, 403, { error: "Incorrect Faculty Code." });
         return;
       }
+      clearAuthFailures(rate.key);
       const typedName = String(body.facultyName || "").trim().slice(0, 60);
       const resolvedName = (matchedFaculty && matchedFaculty.name) || room.facultyName || typedName || "";
       if (resolvedName && !room.facultyName) {
@@ -1334,6 +1550,7 @@ const server = http.createServer(async (req, res) => {
       }
       const token = crypto.randomBytes(16).toString("hex");
       room.facultyTokens.add(token);
+      saveDb();
       json(res, 200, {
         ok: true,
         token,
@@ -1731,6 +1948,7 @@ const server = http.createServer(async (req, res) => {
         for (const t of room.facultyTokens) nextRoom.facultyTokens.add(t);
         rooms.set(code, nextRoom);
         if (room.roomCode === defaultRoomCode) defaultRoomCode = code;
+        saveDb();
         json(res, 200, { ok: true, roomCode: code, paused: false });
       } else {
         json(res, 400, { error: "Unknown action." });
@@ -1949,6 +2167,7 @@ const server = http.createServer(async (req, res) => {
         broadcastSnapshot(room, true);
       } else {
         clearQuizTimer(room);
+        scheduleSaveDb();
       }
 
       json(res, 201, {
@@ -2282,6 +2501,13 @@ if (require.main === module) {
     }
     console.log("");
   });
+
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.on(sig, () => {
+      saveDb();
+      server.close(() => process.exit(0));
+    });
+  }
 }
 
 module.exports = { server, rooms, db, getDefaultRoomCode: () => defaultRoomCode };

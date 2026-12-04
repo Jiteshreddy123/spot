@@ -65,8 +65,10 @@
     adminData: null,
     adminTab: "classes",
     primaryUrl: "",
+    setupKeyRequired: false,
     soundOn: true,
-    es: null
+    es: null,
+    pollTimer: null
   };
 
   // Core Layout Elements
@@ -120,6 +122,8 @@
   const adminSignupName = document.getElementById("admin-signup-name");
   const adminSignupUser = document.getElementById("admin-signup-user");
   const adminSignupPass = document.getElementById("admin-signup-pass");
+  const adminSetupKeyField = document.getElementById("admin-setup-key-field");
+  const adminSignupSetupKey = document.getElementById("admin-signup-setup-key");
   const adminSignupError = document.getElementById("admin-signup-error");
 
   const studentView = document.getElementById("student-view");
@@ -1075,50 +1079,82 @@
     }
   }
 
+  function stopPollingFallback() {
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function applySnapshot(snap) {
+    if (!snap) return;
+    state.roomCode = snap.roomCode;
+    if (snap.facultyName && !state.facultyName) state.facultyName = snap.facultyName;
+    state.pausedMistakes = Boolean(snap.pausedMistakes);
+    state.pausedDoubts = Boolean(snap.pausedDoubts);
+    state.connectedCount = snap.connectedCount;
+    state.students = snap.students || [];
+    state.blockedRolls = snap.blockedRolls || [];
+    state.items = snap.items || [];
+    state.resources = snap.resources || [];
+    state.review = snap.review || null;
+    state.quiz = snap.quiz || null;
+    renderWorkspace();
+  }
+
+  function startPollingFallback(queryParams) {
+    if (state.pollTimer) return;
+    const poll = async () => {
+      if (!state.role || state.role === "admin") {
+        stopPollingFallback();
+        return;
+      }
+      try {
+        const res = await fetch(`/api/snapshot?${queryParams}`);
+        if (res.status === 403) {
+          stopPollingFallback();
+          if (state.es) {
+            state.es.close();
+            state.es = null;
+          }
+          state.role = null;
+          state.items = [];
+          state.resources = [];
+          showScreen("student-auth");
+          studentAuthError.textContent = "You were removed from this session by the faculty.";
+          studentAuthError.classList.remove("hidden");
+          return;
+        }
+        if (res.ok) applySnapshot(await res.json());
+      } catch (_) {}
+    };
+    poll();
+    state.pollTimer = setInterval(poll, 3000);
+  }
+
   function connectStream(roomCode) {
+    stopPollingFallback();
     if (state.es) state.es.close();
     state.roomCode = roomCode;
-    let url = `/api/stream?room=${encodeURIComponent(roomCode)}&clientId=${encodeURIComponent(state.clientId)}`;
+    let queryParams = `room=${encodeURIComponent(roomCode)}&clientId=${encodeURIComponent(state.clientId)}`;
     if (state.role === "student" && state.rollNo) {
-      url += `&rollNo=${encodeURIComponent(state.rollNo)}`;
+      queryParams += `&rollNo=${encodeURIComponent(state.rollNo)}`;
     }
     if (state.role === "faculty" && state.facultyToken) {
-      url += `&facultyToken=${encodeURIComponent(state.facultyToken)}`;
+      queryParams += `&facultyToken=${encodeURIComponent(state.facultyToken)}`;
     }
-    const es = new EventSource(url);
+    const es = new EventSource(`/api/stream?${queryParams}`);
     state.es = es;
 
     es.addEventListener("snapshot", (e) => {
-      const snap = JSON.parse(e.data);
-      state.roomCode = snap.roomCode;
-      if (snap.facultyName && !state.facultyName) state.facultyName = snap.facultyName;
-      state.pausedMistakes = Boolean(snap.pausedMistakes);
-      state.pausedDoubts = Boolean(snap.pausedDoubts);
-      state.connectedCount = snap.connectedCount;
-      state.students = snap.students || [];
-      state.blockedRolls = snap.blockedRolls || [];
-      state.items = snap.items || [];
-      state.resources = snap.resources || [];
-      state.review = snap.review || null;
-      state.quiz = snap.quiz || null;
-      renderWorkspace();
+      stopPollingFallback();
+      applySnapshot(JSON.parse(e.data));
     });
 
     es.addEventListener("item_created", (e) => {
+      stopPollingFallback();
       const data = JSON.parse(e.data);
-      if (data.snapshot) {
-        state.roomCode = data.snapshot.roomCode;
-        if (data.snapshot.facultyName && !state.facultyName) state.facultyName = data.snapshot.facultyName;
-        state.pausedMistakes = Boolean(data.snapshot.pausedMistakes);
-        state.pausedDoubts = Boolean(data.snapshot.pausedDoubts);
-        state.connectedCount = data.snapshot.connectedCount;
-        state.students = data.snapshot.students || [];
-        state.blockedRolls = data.snapshot.blockedRolls || [];
-        state.items = data.snapshot.items || [];
-        state.resources = data.snapshot.resources || [];
-        state.review = data.snapshot.review || null;
-        state.quiz = data.snapshot.quiz || null;
-      }
+      if (data.snapshot) applySnapshot(data.snapshot);
       if (data.item && data.item.type === "mistake") {
         playAlertChime();
       }
@@ -1126,6 +1162,7 @@
     });
 
     es.addEventListener("presence", (e) => {
+      stopPollingFallback();
       const data = JSON.parse(e.data);
       state.connectedCount = data.connectedCount;
       if (Array.isArray(data.students)) state.students = data.students;
@@ -1136,6 +1173,7 @@
     });
 
     es.addEventListener("kicked", (e) => {
+      stopPollingFallback();
       const data = JSON.parse(e.data);
       if (state.es) {
         state.es.close();
@@ -1148,6 +1186,10 @@
       studentAuthError.textContent = data.reason || "You were removed from this session by the faculty.";
       studentAuthError.classList.remove("hidden");
     });
+
+    es.onerror = () => {
+      startPollingFallback(queryParams);
+    };
   }
 
   async function apiRequest(url, method, body) {
@@ -1268,6 +1310,11 @@
     const info = await res.json();
     state.defaultRoomCode = info.defaultRoomCode || info.roomCode;
     state.primaryUrl = info.primaryUrl || `${location.origin}/?room=${info.roomCode}`;
+    state.setupKeyRequired = Boolean(info.setupKeyRequired);
+    if (adminSetupKeyField) {
+      adminSetupKeyField.classList.toggle("hidden", !state.setupKeyRequired);
+      if (adminSignupSetupKey) adminSignupSetupKey.required = state.setupKeyRequired;
+    }
     qrUrlText.textContent = state.primaryUrl;
     qrRoomCode.textContent = info.roomCode;
     return info;
@@ -1454,7 +1501,8 @@
       const res = await apiPost("/api/admin/signup", {
         name: adminSignupName.value.trim(),
         username: adminSignupUser.value.trim(),
-        password: adminSignupPass.value
+        password: adminSignupPass.value,
+        setupKey: adminSignupSetupKey ? adminSignupSetupKey.value.trim() : ""
       });
       state.role = "admin";
       state.adminToken = res.token;

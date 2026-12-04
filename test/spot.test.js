@@ -480,6 +480,32 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     const itemAForOther = snapB.items.find((i) => i.id === dA.item.id);
     assert.ok(itemAForOther, "Doubt text remains in class feed");
     assert.equal(itemAForOther.aiAnswer, undefined, "AI answer must stay strictly private to the asking student");
+
+    // Verify HTTP polling fallback /api/snapshot and ADMIN_SETUP_KEY guard + DATA_DIR persistence
+    const pollSnap = await (await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`)).json();
+    assert.equal(pollSnap.roomCode, roomCode);
+    assert.ok(pollSnap.items.some((i) => i.id === dA.item.id && i.aiAnswer));
+
+    const prevSetupKey = process.env.ADMIN_SETUP_KEY;
+    try {
+      process.env.ADMIN_SETUP_KEY = "pitch-guard-key";
+      const infoWithGuard = await (await origFetch(`${base}/api/info?room=${roomCode}`)).json();
+      assert.equal(infoWithGuard.setupKeyRequired, true);
+      const blockedSignup = await origFetch(`${base}/api/admin/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Stranger", username: "stranger@test.edu", password: "pass123" })
+      });
+      assert.equal(blockedSignup.status, 403);
+    } finally {
+      if (prevSetupKey === undefined) delete process.env.ADMIN_SETUP_KEY;
+      else process.env.ADMIN_SETUP_KEY = prevSetupKey;
+    }
+
+    assert.ok(fs.existsSync(dbPath), "Persisted db.json should exist in DATA_DIR");
+    const savedState = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+    assert.ok(savedState.roomsState && savedState.roomsState[roomCode], "Active room state should persist in db.json");
+    assert.ok(Array.isArray(savedState.adminSessions) && savedState.adminSessions.length > 0, "Admin sessions should persist in db.json");
   } finally {
     global.fetch = origFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
