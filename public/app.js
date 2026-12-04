@@ -77,6 +77,10 @@
   const btnExitRole = document.getElementById("btn-exit-role");
 
   const roleGate = document.getElementById("role-gate");
+  const btnStartSession = document.getElementById("btn-start-session");
+  const btnWhySpot = document.getElementById("btn-why-spot");
+  const gateRolesDrawer = document.getElementById("gate-roles-drawer");
+  const solutionsDrawer = document.getElementById("solutions-drawer");
   const chooseStudentBtn = document.getElementById("choose-student");
   const chooseFacultyBtn = document.getElementById("choose-faculty");
   const chooseAdminBtn = document.getElementById("choose-admin");
@@ -575,8 +579,8 @@
       btnOpenStudentQuiz.textContent = "View Quiz Podium →";
     } else {
       stuQuizBadge.innerHTML = `<span class="count-pill count-lav">Live Q${qNum}/${qz.questionCount}</span>`;
-      stuQuizDesc.textContent = `Question ${qNum} of ${qz.questionCount} is running in the interactive Kahoot-style Quiz Arena.`;
-      btnOpenStudentQuiz.textContent = "Enter Quiz Arena →";
+      stuQuizDesc.textContent = `Question ${qNum} of ${qz.questionCount} is running in the interactive Real Timed Quiz Arena.`;
+      btnOpenStudentQuiz.textContent = "Enter Real Timed Quiz →";
     }
   }
 
@@ -758,8 +762,8 @@
   function renderFacultyQuizPanel() {
     const qz = state.quiz;
     if (!qz) {
-      facQuizBadge.textContent = "Kahoot Arena";
-      facQuizStudioStatus.textContent = "Launch an expressive, per-question timed Kahoot-style AI quiz";
+      facQuizBadge.textContent = "Real Timed Arena";
+      facQuizStudioStatus.textContent = "Launch an expressive, per-question Real Timed AI quiz";
       facQuizStudioSub.textContent = "Upload a lecture PDF or enter any topic — configure difficulty, seconds per question, and run live rounds on a dedicated full-screen arena page.";
       return;
     }
@@ -1214,6 +1218,31 @@
         document.getElementById(`adm-panel-${p}`).classList.toggle("hidden", p !== t);
       });
     });
+  });
+
+  // Gateway Hero Drawer Transitions (Start Session & Why Spot?)
+  function toggleHeroDrawer(drawerEl, btnEl, openState) {
+    const next = typeof openState === "boolean" ? openState : !drawerEl.classList.contains("is-open");
+    drawerEl.classList.toggle("is-open", next);
+    drawerEl.setAttribute("aria-hidden", next ? "false" : "true");
+    btnEl.setAttribute("aria-expanded", next ? "true" : "false");
+    btnEl.classList.toggle("active", next);
+    if (next) {
+      setTimeout(() => drawerEl.scrollIntoView({ behavior: "smooth", block: "nearest" }), 90);
+    }
+  }
+
+  btnStartSession.addEventListener("click", () => {
+    const opening = !gateRolesDrawer.classList.contains("is-open");
+    toggleHeroDrawer(gateRolesDrawer, btnStartSession, opening);
+    if (opening && solutionsDrawer.classList.contains("is-open")) {
+      toggleHeroDrawer(solutionsDrawer, btnWhySpot, false);
+    }
+  });
+
+  btnWhySpot.addEventListener("click", () => {
+    const opening = !solutionsDrawer.classList.contains("is-open");
+    toggleHeroDrawer(solutionsDrawer, btnWhySpot, opening);
   });
 
   // Gateway & Auth Events

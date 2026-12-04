@@ -9,8 +9,8 @@
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
 
-  <div class="kahoot-shell">
-    <header class="kahoot-topbar">
+  <div class="rt-shell">
+    <header class="rt-topbar">
       <div class="brand">
         <div class="brand-icon ai-icon-glow" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -22,7 +22,7 @@
         </div>
         <div class="brand-copy">
           <div class="brand-row">
-            <span class="brand-name">Spot Quiz Arena</span>
+            <span class="brand-name">Spot Real Timed Quiz</span>
             <span class="ai-pill-animated"><span class="ai-sparkle-orb">✦</span> Gemini 3.1 AI</span>
           </div>
         </div>
@@ -37,7 +37,7 @@
 
     <!-- Quick Auth Fallback (if opened directly via link without sessionStorage) -->
     <section class="surface-card hidden" id="quiz-auth-card" style="max-width: 460px; margin: 28px auto;">
-      <h2 id="quiz-auth-title">Join Quiz Arena</h2>
+      <h2 id="quiz-auth-title">Join Real Timed Quiz</h2>
       <p class="muted" id="quiz-auth-sub" style="margin: 6px 0 14px;">Enter your credentials to continue.</p>
       <form id="quiz-auth-form" class="auth-form">
         <label class="field-label">
@@ -53,15 +53,15 @@
       </form>
     </section>
 
-    <!-- FACULTY QUIZ STUDIO & HOST STAGE -->
+    <!-- FACULTY REAL TIMED QUIZ STUDIO & HOST STAGE -->
     <main id="fac-arena" class="hidden">
-      <section class="kahoot-stage-card" id="fac-gen-card">
+      <section class="rt-stage-card" id="fac-gen-card">
         <div class="col-head">
           <div class="col-title col-title-highlight lav">
             <span class="col-dot lav-dot"></span>
             <h2>AI Quiz Generator (from PDF / Notes)</h2>
           </div>
-          <span class="count-pill count-lav">Gemini 3.1 Studio</span>
+          <span class="count-pill count-lav">Real Timed Studio</span>
         </div>
 
         <form id="quiz-gen-form" class="quiz-gen-form">
@@ -123,20 +123,20 @@
         </form>
       </section>
 
-      <section class="kahoot-stage-card hidden" id="fac-host-stage">
-        <div class="kahoot-stage-head">
+      <section class="rt-stage-card hidden" id="fac-host-stage">
+        <div class="rt-stage-head">
           <div>
             <span class="role-kicker" id="fac-stage-meta">Quiz Draft</span>
             <h2 id="fac-stage-title">-</h2>
           </div>
           <div class="quiz-workspace-actions">
-            <span class="kahoot-timer-pill" id="fac-timer-pill">20s</span>
+            <span class="rt-timer-pill" id="fac-timer-pill">20s</span>
             <span class="count-pill count-sky" id="fac-answered-pill">0 answered</span>
           </div>
         </div>
 
-        <div class="kahoot-progress-track">
-          <div class="kahoot-progress-fill" id="fac-progress-fill"></div>
+        <div class="rt-progress-track">
+          <div class="rt-progress-fill" id="fac-progress-fill"></div>
         </div>
 
         <div id="fac-stage-body"></div>
@@ -148,27 +148,27 @@
 
         <div id="fac-leaderboard-box" class="hidden" style="margin-top: 18px;">
           <h3 style="font-size: 0.96rem; margin-bottom: 8px;">🏆 Class Leaderboard</h3>
-          <div class="kahoot-podium" id="fac-leaderboard-list"></div>
+          <div class="rt-podium" id="fac-leaderboard-list"></div>
         </div>
       </section>
     </main>
 
-    <!-- STUDENT KAHOOT PLAY ARENA -->
+    <!-- STUDENT REAL TIMED PLAY ARENA -->
     <main id="stu-arena" class="hidden">
-      <section class="kahoot-stage-card" id="stu-stage-card">
-        <div class="kahoot-stage-head">
+      <section class="rt-stage-card" id="stu-stage-card">
+        <div class="rt-stage-head">
           <div>
             <span class="role-kicker" id="stu-stage-meta">Waiting Room</span>
             <h2 id="stu-stage-title">Get Ready!</h2>
           </div>
           <div class="quiz-workspace-actions">
             <span class="count-pill count-mint" id="stu-points-pill">0 pts</span>
-            <span class="kahoot-timer-pill" id="stu-timer-pill">--s</span>
+            <span class="rt-timer-pill" id="stu-timer-pill">--s</span>
           </div>
         </div>
 
-        <div class="kahoot-progress-track">
-          <div class="kahoot-progress-fill" id="stu-progress-fill"></div>
+        <div class="rt-progress-track">
+          <div class="rt-progress-fill" id="stu-progress-fill"></div>
         </div>
 
         <div id="stu-stage-body"></div>

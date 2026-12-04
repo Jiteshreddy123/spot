@@ -170,7 +170,7 @@
   function renderLeaderboardRows(list) {
     if (!list || list.length === 0) return `<div class="empty-box">No scores recorded yet.</div>`;
     return list.map((r, idx) => `
-      <div class="kahoot-podium-row ${idx < 3 ? `top-${idx + 1}` : ""}">
+      <div class="rt-podium-row ${idx < 3 ? `top-${idx + 1}` : ""}">
         <span>${idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`} &nbsp; <strong class="mono">${esc(r.rollNo)}</strong></span>
         <span class="mono">${r.points} pts · ${r.correctCount}/${r.answeredCount}</span>
       </div>
@@ -206,7 +206,7 @@
 
     if (qz.phase === "finished") {
       facStageBody.innerHTML = `
-        <div class="kahoot-question-banner">
+        <div class="rt-question-banner">
           <h2>🎉 Quiz Complete! Final Standings</h2>
           <p class="muted" style="margin-top: 6px;">Top performers based on accuracy + answer speed.</p>
         </div>
@@ -214,19 +214,19 @@
     } else if (q) {
       const showCorrect = qz.phase === "reveal" || !qz.launched;
       facStageBody.innerHTML = `
-        <div class="kahoot-question-banner">
+        <div class="rt-question-banner">
           <div class="muted" style="margin-bottom: 6px;">${q.type === "multiple" ? "MULTI-SELECT (Select all correct)" : q.type === "truefalse" ? "TRUE OR FALSE" : "SINGLE CORRECT"}</div>
           <h2>${esc(q.prompt)}</h2>
         </div>
-        <div class="kahoot-tiles">
+        <div class="rt-tiles">
           ${q.options.map((opt, oi) => {
             const isCorrect = Array.isArray(q.correctIndices) && q.correctIndices.includes(oi);
             const cls = showCorrect ? (isCorrect ? "is-correct" : (qz.launched ? "dimmed" : "")) : "";
             return `
-              <div class="kahoot-tile kahoot-tile-${oi % 4} ${cls}" style="cursor: default;">
-                <span class="kahoot-shape">${SHAPES[oi % 5]}</span>
+              <div class="rt-tile rt-tile-${oi % 4} ${cls}" style="cursor: default;">
+                <span class="rt-shape">${SHAPES[oi % 5]}</span>
                 <span>${esc(opt)}</span>
-                <span class="kahoot-tile-count">${counts[oi] || 0}</span>
+                <span class="rt-tile-count">${counts[oi] || 0}</span>
               </div>
             `;
           }).join("")}
@@ -292,7 +292,7 @@
       stuStageMeta.textContent = `Room ${state.roomCode} · Roll ${state.rollNo}`;
       stuStageTitle.textContent = "Waiting for Faculty to Launch Quiz...";
       stuStageBody.innerHTML = `
-        <div class="kahoot-question-banner ai-card-pulse">
+        <div class="rt-question-banner ai-card-pulse">
           <h2>✦ Get Ready!</h2>
           <p class="muted" style="margin-top: 8px;">As soon as faculty starts the quiz, questions will appear here live with a countdown timer.</p>
         </div>
@@ -314,12 +314,12 @@
     if (qz.phase === "finished") {
       stuStageMeta.textContent = `Quiz Complete · Rank ${qz.myRank ? `#${qz.myRank}` : "-"}`;
       stuStageBody.innerHTML = `
-        <div class="kahoot-question-banner">
+        <div class="rt-question-banner">
           <h2>🏆 Final Score: ${qz.myPoints || 0} pts</h2>
           <p class="muted" style="margin-top: 6px;">${qz.myRank ? `You finished #${qz.myRank} in ${esc(state.roomCode)}!` : "Thanks for playing!"}</p>
         </div>
         <h3 style="font-size: 0.96rem; margin-bottom: 8px;">Top Leaderboard</h3>
-        <div class="kahoot-podium">${renderLeaderboardRows(qz.leaderboard || [])}</div>
+        <div class="rt-podium">${renderLeaderboardRows(qz.leaderboard || [])}</div>
       `;
       ensureTimerLoop();
       return;
@@ -336,17 +336,17 @@
         ? (myAns.isCorrect ? `✅ Correct! +${myAns.points} pts` : "❌ Missed this round — check the highlighted answer!")
         : "⌛ Time's up!";
       stuStageBody.innerHTML = `
-        <div class="kahoot-question-banner">
+        <div class="rt-question-banner">
           <div class="role-kicker">${bannerMsg}</div>
           <h2>${esc(q.prompt)}</h2>
         </div>
-        <div class="kahoot-tiles">
+        <div class="rt-tiles">
           ${q.options.map((opt, oi) => {
             const isCorrect = Array.isArray(q.correctIndices) && q.correctIndices.includes(oi);
             const wasPicked = myAns && myAns.selectedIndices.includes(oi);
             return `
-              <div class="kahoot-tile kahoot-tile-${oi % 4} ${isCorrect ? "is-correct" : "dimmed"} ${wasPicked ? "selected" : ""}" style="cursor: default;">
-                <span class="kahoot-shape">${isCorrect ? "✓" : SHAPES[oi % 5]}</span>
+              <div class="rt-tile rt-tile-${oi % 4} ${isCorrect ? "is-correct" : "dimmed"} ${wasPicked ? "selected" : ""}" style="cursor: default;">
+                <span class="rt-shape">${isCorrect ? "✓" : SHAPES[oi % 5]}</span>
                 <span>${esc(opt)}</span>
               </div>
             `;
@@ -355,7 +355,7 @@
         ${q.explanation ? `<div class="quiz-q-explain" style="margin-top: 12px;">💡 ${esc(q.explanation)}</div>` : ""}
         <div style="margin-top: 16px;">
           <h3 style="font-size: 0.92rem; margin-bottom: 8px;">Live Standings ${qz.myRank ? `(Your Rank: #${qz.myRank})` : ""}</h3>
-          <div class="kahoot-podium">${renderLeaderboardRows((qz.leaderboard || []).slice(0, 5))}</div>
+          <div class="rt-podium">${renderLeaderboardRows((qz.leaderboard || []).slice(0, 5))}</div>
         </div>
       `;
       ensureTimerLoop();
@@ -365,7 +365,7 @@
     // Active Question phase
     if (myAns) {
       stuStageBody.innerHTML = `
-        <div class="kahoot-question-banner ai-card-pulse">
+        <div class="rt-question-banner ai-card-pulse">
           <div class="role-kicker">Answer Locked In!</div>
           <h2>Waiting for timer &amp; reveal...</h2>
           <p class="muted" style="margin-top: 8px;">Your speed bonus is locked in for Question ${idx + 1}.</p>
@@ -377,16 +377,16 @@
 
     const isMulti = q.type === "multiple";
     stuStageBody.innerHTML = `
-      <div class="kahoot-question-banner">
+      <div class="rt-question-banner">
         <div class="muted" style="margin-bottom: 6px;">${isMulti ? "MULTI-SELECT · Tap all correct answers, then click Lock In" : "TAP FAST FOR BONUS SPEED POINTS!"}</div>
         <h2>${esc(q.prompt)}</h2>
       </div>
-      <div class="kahoot-tiles">
+      <div class="rt-tiles">
         ${q.options.map((opt, oi) => {
           const picked = state.multiSelected.has(oi);
           return `
-            <button type="button" class="kahoot-tile kahoot-tile-${oi % 4} ${picked ? "selected" : ""}" data-stu-opt="${oi}">
-              <span class="kahoot-shape">${SHAPES[oi % 5]}</span>
+            <button type="button" class="rt-tile rt-tile-${oi % 4} ${picked ? "selected" : ""}" data-stu-opt="${oi}">
+              <span class="rt-shape">${SHAPES[oi % 5]}</span>
               <span>${esc(opt)}</span>
             </button>
           `;

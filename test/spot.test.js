@@ -70,7 +70,9 @@ test("Client JS scripts compile cleanly and HTML structural invariants hold", as
   const quizRoute = await fetch(`${base}/quiz`);
   assert.equal(quizRoute.status, 200);
   const quizHtml = await quizRoute.text();
-  assert.ok(quizHtml.includes("Spot Quiz Arena"));
+  assert.ok(quizHtml.includes("Spot Real Timed Quiz"));
+  assert.ok(html.includes("btn-start-session") && html.includes("btn-why-spot"));
+  assert.ok(!html.toLowerCase().includes("kahoot") && !quizHtml.toLowerCase().includes("kahoot"));
 });
 
 test("Static assets negotiate gzip compression and ETag 304 caching", async () => {
@@ -298,7 +300,7 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
     });
     assert.equal(dup.status, 409);
 
-    // 3. Kahoot-style live per-question timed round + speed bonus + leaderboard
+    // 3. Real Timed live per-question round + speed bonus + leaderboard
     const started = await (await origFetch(`${base}/api/quiz/control`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },

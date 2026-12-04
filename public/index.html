@@ -41,9 +41,9 @@
       </div>
     </header>
 
-    <!-- STEP 1: ROLE GATEWAY & ARCHITECTURAL DASHBOARD -->
+    <!-- STEP 1: EDITORIAL LANDING DASHBOARD (visible on home screen only) -->
     <section class="gate-wrap" id="role-gate">
-      <div class="gate-header">
+      <div class="hero-stage">
         <div class="hero-top-row">
           <div class="gate-logo">
             <div class="brand-icon lg ai-icon-glow" aria-hidden="true">
@@ -56,123 +56,154 @@
             </div>
             <span>Spot</span>
           </div>
-
           <span class="ai-pill-animated">
             <span class="ai-sparkle-orb" aria-hidden="true">✦</span>
-            <span>Gemini 3.1 AI Powered</span>
+            <span>Real Timed Classroom AI</span>
           </span>
         </div>
 
-        <h1 class="hero-tagline">Spot errors on the spot. <span class="ai-shimmer-text">Clear every doubt on the spot.</span></h1>
-        <p class="hero-sub">Real-time classroom error detection, anonymous peer doubts, Kahoot-style timed AI quizzes, and private post-class explanations.</p>
-      </div>
+        <h1 class="hero-tagline">
+          Spot errors on the spot.<br />
+          <span class="ai-shimmer-text">Clear every doubt on the spot.</span>
+        </h1>
 
-      <div class="gate-cards three-col">
-        <button type="button" class="gate-card gate-student" id="choose-student">
-          <div class="gate-card-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-              <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-            </svg>
-          </div>
-          <div class="gate-card-body">
-            <strong>Student</strong>
-            <span>Join with Roll No to flag board mistakes, ask doubts, and play live quizzes.</span>
-          </div>
-          <span class="gate-arrow" aria-hidden="true">→</span>
-        </button>
+        <p class="hero-sub hero-sub-lg">
+          Real-time classroom error detection, anonymous peer doubts,
+          <strong class="rt-highlight">Real Timed AI quizzes</strong>,
+          and private post-class explanations.
+        </p>
 
-        <button type="button" class="gate-card gate-faculty" id="choose-faculty">
-          <div class="gate-card-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="3" width="20" height="14" rx="2"/>
-              <path d="M8 21h8M12 17v4"/>
-              <path d="M7 9h6M7 12h4"/>
-            </svg>
-          </div>
-          <div class="gate-card-body">
-            <strong>Faculty</strong>
-            <span>Open live podium alerts, manage doubts, share files, and host AI quizzes.</span>
-          </div>
-          <span class="gate-arrow" aria-hidden="true">→</span>
-        </button>
-
-        <button type="button" class="gate-card gate-admin" id="choose-admin">
-          <div class="gate-card-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              <path d="M9 12l2 2 4-4"/>
-            </svg>
-          </div>
-          <div class="gate-card-body">
-            <strong>Admin</strong>
-            <span>Create classes, onboard faculty &amp; students, and govern campus rooms.</span>
-          </div>
-          <span class="gate-arrow" aria-hidden="true">→</span>
-        </button>
-      </div>
-
-      <!-- Features & Solutions Bento Grid -->
-      <div class="solutions-section">
-        <div class="solutions-head">
-          <span class="solutions-kicker">Why Spot</span>
-          <h2>Everything Built for Live Classrooms</h2>
+        <div class="hero-cta-row">
+          <button type="button" class="btn-hero-primary" id="btn-start-session" aria-expanded="false">
+            <span>Start Session</span>
+            <span class="cta-arrow" aria-hidden="true">→</span>
+          </button>
+          <button type="button" class="btn-hero-secondary" id="btn-why-spot" aria-expanded="false">
+            <span class="ai-sparkle-orb" aria-hidden="true">✦</span>
+            <span>Why Spot?</span>
+          </button>
         </div>
+      </div>
 
-        <div class="solutions-grid">
-          <article class="sol-card sol-peach">
-            <div class="sol-top">
-              <span class="sol-badge">01 · Error Detection</span>
-              <span class="sol-dot peach-dot"></span>
-            </div>
-            <h3>Private Board Mistake Alerts</h3>
-            <p>Students quietly alert faculty about wrong signs, typos, or unclear steps — invisible to classmates, instant chime on podium.</p>
-          </article>
+      <!-- 3 Role Login Cards (smoothly revealed down below when Start Session is clicked) -->
+      <div class="collapse-drawer" id="gate-roles-drawer" aria-hidden="true">
+        <div class="collapse-drawer-inner">
+          <div class="drawer-kicker-row">
+            <span class="solutions-kicker">Choose Your Workspace</span>
+            <p class="muted">Select how you are entering today's lecture</p>
+          </div>
+          <div class="gate-cards three-col">
+            <button type="button" class="gate-card gate-student" id="choose-student">
+              <div class="gate-card-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                  <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+                </svg>
+              </div>
+              <div class="gate-card-body">
+                <strong>Student</strong>
+                <span>Join with Roll No to flag board mistakes, ask doubts, and play live quizzes.</span>
+              </div>
+              <span class="gate-arrow" aria-hidden="true">→</span>
+            </button>
 
-          <article class="sol-card sol-sky">
-            <div class="sol-top">
-              <span class="sol-badge">02 · Doubt Resolution</span>
-              <span class="sol-dot sky-dot"></span>
-            </div>
-            <h3>Upvoted Shared Class Doubts</h3>
-            <p>Hesitation-free class feed with +1 Same upvoting so faculty spots top confusion first without exposing Roll Nos to peers.</p>
-          </article>
+            <button type="button" class="gate-card gate-faculty" id="choose-faculty">
+              <div class="gate-card-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2"/>
+                  <path d="M8 21h8M12 17v4"/>
+                  <path d="M7 9h6M7 12h4"/>
+                </svg>
+              </div>
+              <div class="gate-card-body">
+                <strong>Faculty</strong>
+                <span>Open live podium alerts, manage doubts, share files, and host AI quizzes.</span>
+              </div>
+              <span class="gate-arrow" aria-hidden="true">→</span>
+            </button>
 
-          <article class="sol-card sol-lav ai-card-pulse">
-            <div class="sol-top">
-              <span class="sol-badge">03 · AI Quiz Arena ✦</span>
-              <span class="sol-dot lav-dot"></span>
-            </div>
-            <h3>Kahoot-Style Timed PDF Quizzes</h3>
-            <p>Drop a lecture PDF or topic; Gemini builds Single, Multi-Select, or True/False quizzes played live with per-question timers &amp; podiums.</p>
-          </article>
+            <button type="button" class="gate-card gate-admin" id="choose-admin">
+              <div class="gate-card-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <path d="M9 12l2 2 4-4"/>
+                </svg>
+              </div>
+              <div class="gate-card-body">
+                <strong>Admin</strong>
+                <span>Create classes, onboard faculty &amp; students, and govern campus rooms.</span>
+              </div>
+              <span class="gate-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
-          <article class="sol-card sol-butter">
-            <div class="sol-top">
-              <span class="sol-badge">04 · Post-Class Closure ✦</span>
-              <span class="sol-dot butter-dot"></span>
+      <!-- 6 Feature & Solution Cards (smoothly revealed when Why Spot? is clicked) -->
+      <div class="collapse-drawer" id="solutions-drawer" aria-hidden="true">
+        <div class="collapse-drawer-inner">
+          <div class="solutions-section">
+            <div class="solutions-head">
+              <span class="solutions-kicker">Why Spot Works</span>
+              <h2>Six Classroom Problems Solved on the Spot</h2>
             </div>
-            <h3>Manual or 1-Click AI Doubt Answers</h3>
-            <p>Missed a doubt during class? After clicking End Session, faculty can type an answer or let Gemini reply privately to that student.</p>
-          </article>
 
-          <article class="sol-card sol-mint">
-            <div class="sol-top">
-              <span class="sol-badge">05 · Podium Control</span>
-              <span class="sol-dot mint-dot"></span>
-            </div>
-            <h3>Live Files, Pause &amp; Moderation</h3>
-            <p>Push notes or files (5 MB), pause Mistakes/Doubts independently, view online roster, remove disruptors, and collect star reviews.</p>
-          </article>
+            <div class="solutions-grid">
+              <article class="sol-card sol-peach">
+                <div class="sol-top">
+                  <span class="sol-badge">01 · Error Detection</span>
+                  <span class="sol-dot peach-dot"></span>
+                </div>
+                <h3>Private Board Mistake Alerts</h3>
+                <p>Students quietly alert faculty about wrong signs, typos, or unclear steps — invisible to classmates, instant chime on podium.</p>
+              </article>
 
-          <article class="sol-card sol-indigo">
-            <div class="sol-top">
-              <span class="sol-badge">06 · Campus Ready</span>
-              <span class="sol-dot indigo-dot"></span>
+              <article class="sol-card sol-sky">
+                <div class="sol-top">
+                  <span class="sol-badge">02 · Doubt Resolution</span>
+                  <span class="sol-dot sky-dot"></span>
+                </div>
+                <h3>Upvoted Shared Class Doubts</h3>
+                <p>Hesitation-free class feed with +1 Same upvoting so faculty spots top confusion first without exposing Roll Nos to peers.</p>
+              </article>
+
+              <article class="sol-card sol-lav ai-card-pulse">
+                <div class="sol-top">
+                  <span class="sol-badge">03 · Real Timed Quiz ✦</span>
+                  <span class="sol-dot lav-dot"></span>
+                </div>
+                <h3>Real Timed AI PDF Quizzes</h3>
+                <p>Drop a lecture PDF or topic; Gemini builds Single, Multi-Select, or True/False quizzes played live with per-question timers &amp; podiums.</p>
+              </article>
+
+              <article class="sol-card sol-butter">
+                <div class="sol-top">
+                  <span class="sol-badge">04 · Post-Class Closure ✦</span>
+                  <span class="sol-dot butter-dot"></span>
+                </div>
+                <h3>Manual or 1-Click AI Doubt Answers</h3>
+                <p>Missed a doubt during class? After clicking End Session, faculty can type an answer or let Gemini reply privately to that student.</p>
+              </article>
+
+              <article class="sol-card sol-mint">
+                <div class="sol-top">
+                  <span class="sol-badge">05 · Podium Control</span>
+                  <span class="sol-dot mint-dot"></span>
+                </div>
+                <h3>Live Files, Pause &amp; Moderation</h3>
+                <p>Push notes or files (5 MB), pause Mistakes/Doubts independently, view online roster, remove disruptors, and collect star reviews.</p>
+              </article>
+
+              <article class="sol-card sol-indigo">
+                <div class="sol-top">
+                  <span class="sol-badge">06 · Campus Ready</span>
+                  <span class="sol-dot indigo-dot"></span>
+                </div>
+                <h3>QR Check-In &amp; Security</h3>
+                <p>1-scan QR join links, scrypt-hashed admin auth, ETag + gzip compression, and 50ms SSE coalescing for heavy traffic.</p>
+              </article>
             </div>
-            <h3>QR Check-In &amp; Security</h3>
-            <p>1-scan QR join links, scrypt-hashed admin auth, ETag + gzip compression, and 50ms SSE coalescing for heavy traffic.</p>
-          </article>
+          </div>
         </div>
       </div>
     </section>
@@ -326,14 +357,14 @@
       <section class="surface-card quiz-live-card ai-card-pulse hidden" id="student-quiz-card">
         <div class="review-head">
           <div>
-            <span class="role-kicker" id="stu-quiz-meta">Live Timed Quiz · Arena Open</span>
+            <span class="role-kicker" id="stu-quiz-meta">Real Timed Quiz · Arena Open</span>
             <h2 id="stu-quiz-title">Quick Check</h2>
           </div>
           <div id="stu-quiz-badge"></div>
         </div>
         <div class="quiz-arena-invite-row">
-          <p class="muted" id="stu-quiz-desc">Join the interactive Kahoot-style timed quiz room to play live and climb the leaderboard.</p>
-          <button type="button" class="btn btn-lav" id="btn-open-student-quiz">Enter Quiz Arena →</button>
+          <p class="muted" id="stu-quiz-desc">Join the interactive Real Timed quiz room to play live and climb the leaderboard.</p>
+          <button type="button" class="btn btn-lav" id="btn-open-student-quiz">Enter Real Timed Quiz →</button>
         </div>
       </section>
 
@@ -558,12 +589,12 @@
             <span class="col-dot lav-dot"></span>
             <h2>AI Quiz Generator (from PDF / Notes)</h2>
           </div>
-          <span class="count-pill count-lav" id="fac-quiz-badge">Kahoot Arena</span>
+          <span class="count-pill count-lav" id="fac-quiz-badge">Real Timed Arena</span>
         </div>
 
         <div class="quiz-studio-launcher">
           <div class="quiz-studio-copy">
-            <strong id="fac-quiz-studio-status">Launch an expressive, per-question timed Kahoot-style AI quiz</strong>
+            <strong id="fac-quiz-studio-status">Launch an expressive, per-question Real Timed AI quiz</strong>
             <p class="muted" id="fac-quiz-studio-sub">Upload a lecture PDF or enter any topic — configure difficulty, seconds per question, and run live rounds on a dedicated full-screen arena page.</p>
           </div>
           <button type="button" class="btn btn-lav quiz-launch-studio-btn" id="btn-open-faculty-quiz">

@@ -1872,7 +1872,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Faculty live Kahoot-style quiz stage controls (start | reveal | next | finish)
+  // Faculty live Real Timed quiz stage controls (start | reveal | next | finish)
   if (req.method === "POST" && pathname === "/api/quiz/control") {
     try {
       const body = await parseJsonBody(req);
@@ -1922,7 +1922,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Student submits single live timed Kahoot-style question answer
+  // Student submits single live timed Real Timed question answer
   if (req.method === "POST" && pathname === "/api/quiz/answer") {
     try {
       const body = await parseJsonBody(req);

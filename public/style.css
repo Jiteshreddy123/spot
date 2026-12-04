@@ -2350,17 +2350,39 @@ html, body {
   animation: aiSparkleSpin 2.6s ease-in-out infinite;
 }
 
+.hero-stage {
+  position: relative;
+  padding: 40px 28px 36px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 246, 255, 0.9) 55%, rgba(241, 248, 255, 0.92) 100%);
+  border: 1.5px solid rgba(83, 62, 133, 0.14);
+  box-shadow: 0 22px 54px rgba(27, 29, 44, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+}
+
+.hero-stage::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #8b5cf6, #3b82f6, #10b981, transparent);
+  opacity: 0.72;
+}
+
 .hero-tagline {
-  font-size: clamp(1.65rem, 3.2vw, 2.35rem);
-  font-weight: 850;
-  letter-spacing: -0.035em;
-  line-height: 1.18;
-  margin-bottom: 10px;
-  color: var(--ink);
+  font-size: clamp(1.9rem, 4vw, 2.85rem);
+  font-weight: 860;
+  letter-spacing: -0.04em;
+  line-height: 1.14;
+  margin-bottom: 14px;
+  color: #161824;
 }
 
 .ai-shimmer-text {
-  background: linear-gradient(110deg, #533e85 0%, #2b5994 40%, #8b47c9 70%, #533e85 100%);
+  background: linear-gradient(110deg, #4b3289 0%, #1d579d 36%, #9b35b8 68%, #4b3289 100%);
   background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
@@ -2369,11 +2391,137 @@ html, body {
 }
 
 .hero-sub {
-  max-width: 660px;
+  max-width: 720px;
   margin: 0 auto;
-  font-size: 0.96rem;
-  color: var(--muted);
-  line-height: 1.55;
+  font-size: 1rem;
+  color: #535869;
+  line-height: 1.62;
+}
+
+.hero-sub-lg {
+  font-size: clamp(1.06rem, 1.65vw, 1.24rem);
+  font-weight: 500;
+}
+
+.rt-highlight {
+  display: inline-block;
+  font-weight: 800;
+  color: #4b3289;
+  background: linear-gradient(120deg, #ede6ff 0%, #dff0ff 100%);
+  border: 1px solid #d2c5f8;
+  padding: 1px 10px;
+  border-radius: 8px;
+}
+
+.hero-cta-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.btn-hero-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 14px;
+  padding: 14px 28px;
+  font-family: var(--font);
+  font-size: 1.02rem;
+  font-weight: 760;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1b1f33 0%, #3a2d6b 100%);
+  box-shadow: 0 12px 26px rgba(27, 31, 51, 0.22);
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-hero-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px rgba(58, 45, 107, 0.28);
+  filter: brightness(1.08);
+}
+
+.btn-hero-primary .cta-arrow {
+  transition: transform 0.2s ease;
+}
+
+.btn-hero-primary:hover .cta-arrow,
+.btn-hero-primary.active .cta-arrow {
+  transform: translateX(4px) rotate(90deg);
+}
+
+.btn-hero-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid #d5cae8;
+  border-radius: 14px;
+  padding: 13px 22px;
+  font-family: var(--font);
+  font-size: 0.98rem;
+  font-weight: 720;
+  color: #46327a;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-hero-secondary:hover,
+.btn-hero-secondary.active {
+  transform: translateY(-2px);
+  background: var(--lav-bg);
+  border-color: var(--lav-ink);
+}
+
+/* Smooth Spring Expandable Drawers (Role Logins & Why Spot Cards) */
+.collapse-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(14px);
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.34s ease,
+    transform 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.36s ease;
+}
+
+.collapse-drawer-inner {
+  overflow: hidden;
+  padding: 2px 4px 10px;
+}
+
+.collapse-drawer.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  margin-top: 26px;
+  pointer-events: auto;
+}
+
+.collapse-drawer.is-open .gate-card,
+.collapse-drawer.is-open .sol-card {
+  animation: gateReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.collapse-drawer.is-open .gate-card:nth-child(2),
+.collapse-drawer.is-open .sol-card:nth-child(2) { animation-delay: 0.06s; }
+.collapse-drawer.is-open .gate-card:nth-child(3),
+.collapse-drawer.is-open .sol-card:nth-child(3) { animation-delay: 0.12s; }
+.collapse-drawer.is-open .sol-card:nth-child(4) { animation-delay: 0.16s; }
+.collapse-drawer.is-open .sol-card:nth-child(5) { animation-delay: 0.2s; }
+.collapse-drawer.is-open .sol-card:nth-child(6) { animation-delay: 0.24s; }
+
+.drawer-kicker-row {
+  margin-bottom: 16px;
 }
 
 .ai-card-pulse {
@@ -2382,7 +2530,7 @@ html, body {
 
 /* Solutions / Features Small Colorful Bento Cards */
 .solutions-section {
-  margin-top: 38px;
+  margin-top: 4px;
   text-align: left;
 }
 
@@ -2589,8 +2737,8 @@ html, body {
   font-size: 0.92rem;
 }
 
-/* ==================== DEDICATED KAHOOT-STYLE /quiz ARENA PAGE ==================== */
-.kahoot-shell {
+/* ==================== DEDICATED REAL TIMED /quiz ARENA PAGE ==================== */
+.rt-shell {
   max-width: 1020px;
   margin: 0 auto;
   padding: 20px 18px 54px;
@@ -2598,7 +2746,7 @@ html, body {
   z-index: 1;
 }
 
-.kahoot-topbar {
+.rt-topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2613,7 +2761,7 @@ html, body {
   margin-bottom: 20px;
 }
 
-.kahoot-stage-card {
+.rt-stage-card {
   background: rgba(255, 255, 255, 0.95);
   border: 1px solid var(--line);
   border-radius: 24px;
@@ -2622,7 +2770,7 @@ html, body {
   animation: gateReveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.kahoot-stage-head {
+.rt-stage-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2631,7 +2779,7 @@ html, body {
   margin-bottom: 16px;
 }
 
-.kahoot-timer-pill {
+.rt-timer-pill {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -2645,14 +2793,14 @@ html, body {
   border: 1.5px solid var(--lav-border);
 }
 
-.kahoot-timer-pill.urgent {
+.rt-timer-pill.urgent {
   background: var(--peach-bg);
   color: var(--peach-ink);
   border-color: var(--peach-border);
   animation: pulse 0.8s infinite;
 }
 
-.kahoot-progress-track {
+.rt-progress-track {
   width: 100%;
   height: 10px;
   border-radius: 999px;
@@ -2662,7 +2810,7 @@ html, body {
   border: 1px solid var(--line);
 }
 
-.kahoot-progress-fill {
+.rt-progress-fill {
   height: 100%;
   width: 100%;
   border-radius: 999px;
@@ -2670,7 +2818,7 @@ html, body {
   transition: width 0.25s linear;
 }
 
-.kahoot-question-banner {
+.rt-question-banner {
   text-align: center;
   padding: 22px 18px;
   border-radius: 18px;
@@ -2679,20 +2827,20 @@ html, body {
   margin-bottom: 20px;
 }
 
-.kahoot-question-banner h2 {
+.rt-question-banner h2 {
   font-size: clamp(1.2rem, 2.6vw, 1.6rem);
   font-weight: 820;
   letter-spacing: -0.02em;
   line-height: 1.32;
 }
 
-.kahoot-tiles {
+.rt-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
-.kahoot-tile {
+.rt-tile {
   position: relative;
   display: flex;
   align-items: center;
@@ -2710,21 +2858,21 @@ html, body {
   transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s, opacity 0.18s, box-shadow 0.15s;
 }
 
-.kahoot-tile:hover:not(:disabled) {
+.rt-tile:hover:not(:disabled) {
   transform: translateY(-3px) scale(1.01);
   filter: brightness(1.04);
 }
 
-.kahoot-tile:active:not(:disabled) {
+.rt-tile:active:not(:disabled) {
   transform: scale(0.98);
 }
 
-.kahoot-tile-0 { background: linear-gradient(135deg, #e23b57, #c72844); }
-.kahoot-tile-1 { background: linear-gradient(135deg, #2b6fe8, #1c54bd); }
-.kahoot-tile-2 { background: linear-gradient(135deg, #dfa21d, #bd8209); }
-.kahoot-tile-3 { background: linear-gradient(135deg, #279b5b, #1a7a45); }
+.rt-tile-0 { background: linear-gradient(135deg, #e23b57, #c72844); }
+.rt-tile-1 { background: linear-gradient(135deg, #2b6fe8, #1c54bd); }
+.rt-tile-2 { background: linear-gradient(135deg, #dfa21d, #bd8209); }
+.rt-tile-3 { background: linear-gradient(135deg, #279b5b, #1a7a45); }
 
-.kahoot-shape {
+.rt-shape {
   width: 38px;
   height: 38px;
   border-radius: 11px;
@@ -2735,21 +2883,21 @@ html, body {
   flex-shrink: 0;
 }
 
-.kahoot-tile.selected {
+.rt-tile.selected {
   box-shadow: 0 0 0 4px #1f2229, 0 10px 24px rgba(31, 34, 41, 0.24);
   transform: translateY(-2px);
 }
 
-.kahoot-tile.dimmed {
+.rt-tile.dimmed {
   opacity: 0.42;
 }
 
-.kahoot-tile.is-correct {
+.rt-tile.is-correct {
   box-shadow: 0 0 0 4px #42aa71, 0 12px 26px rgba(33, 102, 65, 0.28);
   opacity: 1 !important;
 }
 
-.kahoot-tile-count {
+.rt-tile-count {
   margin-left: auto;
   padding: 3px 10px;
   border-radius: 999px;
@@ -2758,14 +2906,14 @@ html, body {
   background: rgba(0, 0, 0, 0.24);
 }
 
-.kahoot-podium {
+.rt-podium {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-top: 16px;
 }
 
-.kahoot-podium-row {
+.rt-podium-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2776,9 +2924,9 @@ html, body {
   font-weight: 700;
 }
 
-.kahoot-podium-row.top-1 { background: var(--butter-bg); border-color: var(--butter-border); }
-.kahoot-podium-row.top-2 { background: var(--sky-bg); border-color: var(--sky-border); }
-.kahoot-podium-row.top-3 { background: var(--peach-bg); border-color: var(--peach-border); }
+.rt-podium-row.top-1 { background: var(--butter-bg); border-color: var(--butter-border); }
+.rt-podium-row.top-2 { background: var(--sky-bg); border-color: var(--sky-border); }
+.rt-podium-row.top-3 { background: var(--peach-bg); border-color: var(--peach-border); }
 
 @media (max-width: 900px) {
   .solutions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2786,7 +2934,7 @@ html, body {
 
 @media (max-width: 640px) {
   .solutions-grid,
-  .kahoot-tiles { grid-template-columns: 1fr; }
+  .rt-tiles { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
