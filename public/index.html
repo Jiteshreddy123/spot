@@ -45,21 +45,17 @@
     <section class="gate-wrap" id="role-gate">
       <div class="hero-stage">
         <div class="hero-top-row">
-          <div class="gate-logo">
-            <div class="brand-icon lg ai-icon-glow" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <div class="gate-logo hero-spot-highlight">
+            <div class="brand-icon xl ai-icon-glow" aria-hidden="true">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="4" width="18" height="12" rx="3"/>
                 <path d="M8 20h8"/>
                 <path d="M12 16v4"/>
                 <circle cx="17.5" cy="8.5" r="2" fill="currentColor" stroke="none"/>
               </svg>
             </div>
-            <span>Spot</span>
+            <span class="hero-spot-title">Spot</span>
           </div>
-          <span class="ai-pill-animated">
-            <span class="ai-sparkle-orb" aria-hidden="true">✦</span>
-            <span>Real Timed Classroom AI</span>
-          </span>
         </div>
 
         <h1 class="hero-tagline">
@@ -68,9 +64,7 @@
         </h1>
 
         <p class="hero-sub hero-sub-lg">
-          Real-time classroom error detection, anonymous peer doubts,
-          <strong class="rt-highlight">Real Timed AI quizzes</strong>,
-          and private post-class explanations.
+          Real-time classroom error detection, anonymous peer doubts, Real Timed AI quizzes, and private post-class explanations.
         </p>
 
         <div class="hero-cta-row">
@@ -90,7 +84,7 @@
         <div class="collapse-drawer-inner">
           <div class="drawer-kicker-row">
             <span class="solutions-kicker">Choose Your Workspace</span>
-            <p class="muted">Select how you are entering today's lecture</p>
+            <p class="muted">Select how you are entering today's session</p>
           </div>
           <div class="gate-cards three-col">
             <button type="button" class="gate-card gate-student" id="choose-student">
@@ -130,8 +124,8 @@
                 </svg>
               </div>
               <div class="gate-card-body">
-                <strong>Admin</strong>
-                <span>Create classes, onboard faculty &amp; students, and govern campus rooms.</span>
+                <strong>Admin / Session Admin</strong>
+                <span>App creator assigns session admins; session admins manage sessions &amp; rosters.</span>
               </div>
               <span class="gate-arrow" aria-hidden="true">→</span>
             </button>
@@ -139,68 +133,45 @@
         </div>
       </div>
 
-      <!-- 6 Feature & Solution Cards (smoothly revealed when Why Spot? is clicked) -->
+      <!-- 6 Feature & Solution Cards (full clean viewport focus when Why Spot? is clicked) -->
       <div class="collapse-drawer" id="solutions-drawer" aria-hidden="true">
         <div class="collapse-drawer-inner">
-          <div class="solutions-section">
-            <div class="solutions-head">
-              <span class="solutions-kicker">Why Spot Works</span>
-              <h2>Six Classroom Problems Solved on the Spot</h2>
-            </div>
-
-            <div class="solutions-grid">
+          <div class="solutions-section solutions-focus-view" id="solutions-section">
+            <div class="solutions-grid solutions-grid-enlarged">
               <article class="sol-card sol-peach">
-                <div class="sol-top">
-                  <span class="sol-badge">01 · Error Detection</span>
-                  <span class="sol-dot peach-dot"></span>
-                </div>
-                <h3>Private Board Mistake Alerts</h3>
-                <p>Students quietly alert faculty about wrong signs, typos, or unclear steps — invisible to classmates, instant chime on podium.</p>
+                <span class="sol-badge">01 · Board Alerts</span>
+                <h3>Private Mistake Alerts</h3>
+                <p>Students flag board errors silently straight to faculty.</p>
               </article>
 
               <article class="sol-card sol-sky">
-                <div class="sol-top">
-                  <span class="sol-badge">02 · Doubt Resolution</span>
-                  <span class="sol-dot sky-dot"></span>
-                </div>
-                <h3>Upvoted Shared Class Doubts</h3>
-                <p>Hesitation-free class feed with +1 Same upvoting so faculty spots top confusion first without exposing Roll Nos to peers.</p>
+                <span class="sol-badge">02 · Class Doubts</span>
+                <h3>Upvoted Peer Doubts</h3>
+                <p>Anonymous doubts ranked live by classmate upvotes.</p>
               </article>
 
               <article class="sol-card sol-lav ai-card-pulse">
-                <div class="sol-top">
-                  <span class="sol-badge">03 · Real Timed Quiz ✦</span>
-                  <span class="sol-dot lav-dot"></span>
-                </div>
-                <h3>Real Timed AI PDF Quizzes</h3>
-                <p>Drop a lecture PDF or topic; Gemini builds Single, Multi-Select, or True/False quizzes played live with per-question timers &amp; podiums.</p>
+                <span class="sol-badge">03 · Real Timed Quiz</span>
+                <h3>Real Timed AI Quizzes</h3>
+                <p>Drop a PDF or topic for live timed question rounds.</p>
               </article>
 
               <article class="sol-card sol-butter">
-                <div class="sol-top">
-                  <span class="sol-badge">04 · Post-Class Closure ✦</span>
-                  <span class="sol-dot butter-dot"></span>
-                </div>
-                <h3>Manual or 1-Click AI Doubt Answers</h3>
-                <p>Missed a doubt during class? After clicking End Session, faculty can type an answer or let Gemini reply privately to that student.</p>
+                <span class="sol-badge">04 · Post-Class Help</span>
+                <h3>Faculty or AI Answers</h3>
+                <p>Reply after class manually or let AI answer privately.</p>
               </article>
 
               <article class="sol-card sol-mint">
-                <div class="sol-top">
-                  <span class="sol-badge">05 · Podium Control</span>
-                  <span class="sol-dot mint-dot"></span>
-                </div>
-                <h3>Live Files, Pause &amp; Moderation</h3>
-                <p>Push notes or files (5 MB), pause Mistakes/Doubts independently, view online roster, remove disruptors, and collect star reviews.</p>
+                <span class="sol-badge">05 · Live Podium</span>
+                <h3>Files, Pause &amp; Kick</h3>
+                <p>Share notes, pause feeds anytime, and remove disruptors.</p>
               </article>
 
               <article class="sol-card sol-indigo">
-                <div class="sol-top">
-                  <span class="sol-badge">06 · Campus Ready</span>
-                  <span class="sol-dot indigo-dot"></span>
-                </div>
-                <h3>QR Check-In &amp; Security</h3>
-                <p>1-scan QR join links, scrypt-hashed admin auth, ETag + gzip compression, and 50ms SSE coalescing for heavy traffic.</p>
+                <span class="sol-badge">06 · Campus Scale</span>
+                <h3>QR Join &amp; Governance</h3>
+                <p>Instant QR check-in with college session-admin control.</p>
               </article>
             </div>
           </div>
@@ -262,45 +233,45 @@
       </div>
     </section>
 
-    <!-- STEP 2C: ADMIN LOGIN & SIGN-UP -->
+    <!-- STEP 2C: ADMIN / SESSION ADMIN PORTAL -->
     <section class="auth-wrap hidden" id="admin-auth">
       <div class="surface-card auth-card">
         <button type="button" class="back-link" id="admin-back">← Back</button>
-        <div class="auth-badge mint">Admin Portal</div>
+        <div class="auth-badge mint">Admin / Session Admin</div>
 
         <div class="auth-tabs" role="tablist">
           <button type="button" class="auth-tab active" id="tab-admin-login">Login</button>
-          <button type="button" class="auth-tab" id="tab-admin-signup">Sign Up</button>
+          <button type="button" class="auth-tab" id="tab-admin-signup">Creator Sign Up</button>
         </div>
 
         <form id="admin-login-form" class="auth-form">
           <label class="field">
             <span>Username or Email</span>
-            <input type="text" id="admin-login-user" maxlength="60" placeholder="e.g. admin@college.edu" required />
+            <input type="text" id="admin-login-user" maxlength="60" placeholder="e.g. coordinator@college.edu" required />
           </label>
           <label class="field">
             <span>Password</span>
             <input type="password" id="admin-login-pass" maxlength="60" placeholder="Enter password" required />
           </label>
           <p class="error-text hidden" id="admin-login-error"></p>
-          <button type="submit" class="btn btn-mint btn-full">Login to Admin Dashboard →</button>
+          <button type="submit" class="btn btn-mint btn-full">Login to Workspace →</button>
         </form>
 
         <form id="admin-signup-form" class="auth-form hidden">
           <label class="field">
-            <span>Full Name</span>
-            <input type="text" id="admin-signup-name" maxlength="60" placeholder="e.g. Dr. Rao" required />
+            <span>App Creator Name</span>
+            <input type="text" id="admin-signup-name" maxlength="60" placeholder="e.g. App Creator" required />
           </label>
           <label class="field">
             <span>Username or Email</span>
-            <input type="text" id="admin-signup-user" maxlength="60" placeholder="e.g. admin@college.edu" required />
+            <input type="text" id="admin-signup-user" maxlength="60" placeholder="e.g. creator@spot.app" required />
           </label>
           <label class="field">
             <span>Password (4+ chars)</span>
             <input type="password" id="admin-signup-pass" minlength="4" maxlength="60" placeholder="Create password" required />
           </label>
           <p class="error-text hidden" id="admin-signup-error"></p>
-          <button type="submit" class="btn btn-mint btn-full">Create Admin Account →</button>
+          <button type="submit" class="btn btn-mint btn-full">Create App Creator Account →</button>
         </form>
       </div>
     </section>
@@ -610,43 +581,28 @@
       </div>
     </main>
 
-    <!-- ADMIN-ONLY WORKSPACE -->
+    <!-- ADMIN & SESSION ADMIN WORKSPACE -->
     <main id="admin-view" class="hidden">
       <section class="podium-bar surface-card">
         <div class="podium-info">
-          <div class="podium-stat mint">
-            <span>Classes</span>
-            <strong id="adm-count-classes">0</strong>
-          </div>
-          <div class="podium-stat lav">
-            <span>Faculties</span>
-            <strong id="adm-count-faculties">0</strong>
-          </div>
-          <div class="podium-stat sky">
-            <span>Students</span>
-            <strong id="adm-count-students">0</strong>
-          </div>
-          <div class="podium-stat butter">
-            <span>Admins</span>
-            <strong id="adm-count-admins">0</strong>
-          </div>
+          <span class="role-kicker" id="adm-role-subtitle" style="margin: 0;">College Session Admin</span>
         </div>
 
         <div class="admin-nav-tabs" role="tablist">
-          <button type="button" class="admin-tab active" data-adm-tab="classes">Classes</button>
-          <button type="button" class="admin-tab" data-adm-tab="faculties">Faculties</button>
-          <button type="button" class="admin-tab" data-adm-tab="students">Students</button>
-          <button type="button" class="admin-tab" data-adm-tab="admins">Assign Admin</button>
+          <button type="button" class="admin-tab active" data-adm-tab="classes" id="tab-adm-sessions">Sessions</button>
+          <button type="button" class="admin-tab" data-adm-tab="faculties" id="tab-adm-faculties">Faculties</button>
+          <button type="button" class="admin-tab" data-adm-tab="students" id="tab-adm-students">Students</button>
+          <button type="button" class="admin-tab" data-adm-tab="admins" id="tab-adm-admins">Session Admins</button>
         </div>
       </section>
 
-      <!-- Admin Tab 1: Classes / Sessions -->
+      <!-- Tab 1: Sessions (Managed by College Session Admin; Read-only monitor for App Creator) -->
       <section class="admin-grid" id="adm-panel-classes">
-        <div class="surface-card">
-          <h2>Create Class Session</h2>
+        <div class="surface-card" id="adm-create-session-card">
+          <h2>Create Session</h2>
           <form id="adm-class-form" class="auth-form">
             <label class="field">
-              <span>Class / Subject Name</span>
+              <span>Session / Subject Name</span>
               <input type="text" id="adm-cls-name" maxlength="70" placeholder="e.g. CSD-301 Algorithms" required />
             </label>
             <label class="field">
@@ -665,19 +621,19 @@
                 <input type="password" id="adm-cls-pin" class="mono" minlength="4" maxlength="10" placeholder="Auto / Faculty" />
               </label>
             </div>
-            <button type="submit" class="btn btn-mint btn-full">Create Class Session</button>
+            <button type="submit" class="btn btn-mint btn-full">Create Session</button>
           </form>
         </div>
 
         <div class="surface-card">
           <div class="col-head">
-            <h2>Active Class Sessions</h2>
+            <h2>Active Sessions</h2>
           </div>
           <div id="adm-classes-list" class="feed-list"></div>
         </div>
       </section>
 
-      <!-- Admin Tab 2: Manage Faculties -->
+      <!-- Tab 2: Manage Faculties (College Session Admin) -->
       <section class="admin-grid hidden" id="adm-panel-faculties">
         <div class="surface-card">
           <h2>Add Faculty</h2>
@@ -706,10 +662,10 @@
         </div>
       </section>
 
-      <!-- Admin Tab 3: Manage Students -->
+      <!-- Tab 3: Manage Students (College Session Admin) -->
       <section class="admin-grid hidden" id="adm-panel-students">
         <div class="surface-card">
-          <h2>Add Student to Class</h2>
+          <h2>Add Student to Session</h2>
           <form id="adm-student-form" class="auth-form">
             <label class="field">
               <span>Roll Number</span>
@@ -720,7 +676,7 @@
               <input type="text" id="adm-stu-name" maxlength="60" placeholder="e.g. Ananya" />
             </label>
             <label class="field">
-              <span>Assign Class</span>
+              <span>Assign Session</span>
               <select id="adm-stu-room"></select>
             </label>
             <button type="submit" class="btn btn-doubt btn-full">Add Student</button>
@@ -735,14 +691,19 @@
         </div>
       </section>
 
-      <!-- Admin Tab 4: Assign Another Admin -->
+      <!-- Tab 4: App Creator Assigns College Session Admins -->
       <section class="admin-grid hidden" id="adm-panel-admins">
         <div class="surface-card">
-          <h2>Assign Another Admin</h2>
+          <h2>Assign College Session Admin</h2>
+          <p class="muted" style="margin-bottom: 12px;">Session admins come from the college and monitor sessions, faculty, and students.</p>
           <form id="adm-assign-form" class="auth-form">
             <label class="field">
-              <span>Full Name</span>
+              <span>Session Admin Name</span>
               <input type="text" id="adm-new-name" maxlength="60" placeholder="e.g. HOD Computer Science" required />
+            </label>
+            <label class="field">
+              <span>College / Department</span>
+              <input type="text" id="adm-new-college" maxlength="70" placeholder="e.g. ABC Institute of Technology" />
             </label>
             <label class="field">
               <span>Username or Email</span>
@@ -752,13 +713,13 @@
               <span>Password (4+ chars)</span>
               <input type="password" id="adm-new-pass" minlength="4" maxlength="60" placeholder="Assign password" required />
             </label>
-            <button type="submit" class="btn btn-mint btn-full">Assign as Admin</button>
+            <button type="submit" class="btn btn-mint btn-full">Assign Session Admin</button>
           </form>
         </div>
 
         <div class="surface-card">
           <div class="col-head">
-            <h2>Current Admins</h2>
+            <h2>App Creator &amp; Session Admins</h2>
           </div>
           <div id="adm-admins-list" class="feed-list"></div>
         </div>

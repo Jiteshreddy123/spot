@@ -362,42 +362,49 @@
       return;
     }
 
-    // Active Question phase
-    if (myAns) {
+    // Active Question phase (choices recorded now, decision & points wait until timer ends)
+    const isMulti = q.type === "multiple";
+    const pendingPicked = myAns ? myAns.selectedIndices : [];
+    if (myAns && !isMulti) {
       stuStageBody.innerHTML = `
         <div class="rt-question-banner ai-card-pulse">
-          <div class="role-kicker">Answer Locked In!</div>
-          <h2>Waiting for timer &amp; reveal...</h2>
-          <p class="muted" style="margin-top: 8px;">Your speed bonus is locked in for Question ${idx + 1}.</p>
+          <div class="role-kicker">Selection Recorded · Awaiting Timer</div>
+          <h2>Decision &amp; points will be calculated once the timer finishes!</h2>
+          <p class="muted" style="margin-top: 8px;">Tap any option below if you want to change your choice before 0s.</p>
         </div>
-      `;
-      ensureTimerLoop();
-      return;
-    }
-
-    const isMulti = q.type === "multiple";
-    stuStageBody.innerHTML = `
-      <div class="rt-question-banner">
-        <div class="muted" style="margin-bottom: 6px;">${isMulti ? "MULTI-SELECT · Tap all correct answers, then click Lock In" : "TAP FAST FOR BONUS SPEED POINTS!"}</div>
-        <h2>${esc(q.prompt)}</h2>
-      </div>
-      <div class="rt-tiles">
-        ${q.options.map((opt, oi) => {
-          const picked = state.multiSelected.has(oi);
-          return `
-            <button type="button" class="rt-tile rt-tile-${oi % 4} ${picked ? "selected" : ""}" data-stu-opt="${oi}">
+        <div class="rt-tiles">
+          ${q.options.map((opt, oi) => `
+            <button type="button" class="rt-tile rt-tile-${oi % 4} ${pendingPicked.includes(oi) ? "selected" : ""}" data-stu-opt="${oi}">
               <span class="rt-shape">${SHAPES[oi % 5]}</span>
               <span>${esc(opt)}</span>
             </button>
-          `;
-        }).join("")}
-      </div>
-      ${isMulti ? `
-        <div style="display: flex; justify-content: center; margin-top: 16px;">
-          <button type="button" class="btn btn-lav" id="btn-stu-lock-multi">Lock In Answers (${state.multiSelected.size} selected)</button>
+          `).join("")}
         </div>
-      ` : ""}
-    `;
+      `;
+    } else {
+      stuStageBody.innerHTML = `
+        <div class="rt-question-banner">
+          <div class="muted" style="margin-bottom: 6px;">${isMulti ? "MULTI-SELECT · Select options & save before timer ends" : "SELECT YOUR ANSWER BEFORE THE TIMER FINISHES"}</div>
+          <h2>${esc(q.prompt)}</h2>
+        </div>
+        <div class="rt-tiles">
+          ${q.options.map((opt, oi) => {
+            const picked = isMulti ? (state.multiSelected.size ? state.multiSelected.has(oi) : pendingPicked.includes(oi)) : pendingPicked.includes(oi);
+            return `
+              <button type="button" class="rt-tile rt-tile-${oi % 4} ${picked ? "selected" : ""}" data-stu-opt="${oi}">
+                <span class="rt-shape">${SHAPES[oi % 5]}</span>
+                <span>${esc(opt)}</span>
+              </button>
+            `;
+          }).join("")}
+        </div>
+        ${isMulti ? `
+          <div style="display: flex; justify-content: center; margin-top: 16px;">
+            <button type="button" class="btn btn-lav" id="btn-stu-lock-multi">${myAns ? "Update Saved Selection" : `Save Selection (${state.multiSelected.size} selected)`}</button>
+          </div>
+        ` : ""}
+      `;
+    }
 
     async function submitStudentAnswer(selectedIndices) {
       try {

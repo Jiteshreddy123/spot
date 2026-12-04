@@ -298,10 +298,87 @@ function buildReviewSummary(room, rollNo, isFaculty) {
   };
 }
 
+function finalizeQuestionScores(quiz, qIdx) {
+  if (!quiz || !Array.isArray(quiz.questions)) return false;
+  if (qIdx < 0 || qIdx >= quiz.questions.length) return false;
+  if (!quiz.scoredQuestions) quiz.scoredQuestions = new Set();
+  if (quiz.scoredQuestions.has(qIdx)) return false;
+  quiz.scoredQuestions.add(qIdx);
+
+  const q = quiz.questions[qIdx];
+  const qMap = quiz.questionAnswers ? quiz.questionAnswers.get(q.id) : null;
+  if (!qMap) return true;
+
+  const totalMs = (quiz.timePerQuestion || 20) * 1000;
+  const endsAt = quiz.questionEndsAt || Date.now();
+
+  for (const ans of qMap.values()) {
+    const picked = ans.selectedIndices || [];
+    const isCorrect =
+      picked.length === q.correctIndices.length &&
+      picked.every((v, idx) => v === q.correctIndices[idx]);
+
+    let points = 0;
+    if (isCorrect) {
+      const remainingMs = Math.max(0, endsAt - (ans.answeredAt || endsAt));
+      const speedBonus = Math.round(500 * Math.min(1, remainingMs / Math.max(1000, totalMs)));
+      points = 1000 + speedBonus;
+    }
+
+    ans.isCorrect = isCorrect;
+    ans.points = points;
+    ans.decided = true;
+
+    if (!quiz.leaderboard) quiz.leaderboard = new Map();
+    const prevBoard = quiz.leaderboard.get(ans.rollNo) || {
+      rollNo: ans.rollNo,
+      points: 0,
+      correctCount: 0,
+      answeredCount: 0
+    };
+    prevBoard.points += points;
+    if (isCorrect) prevBoard.correctCount += 1;
+    prevBoard.answeredCount += 1;
+    quiz.leaderboard.set(ans.rollNo, prevBoard);
+  }
+  return true;
+}
+
+function clearQuizTimer(room) {
+  if (room && room._quizTimer) {
+    clearTimeout(room._quizTimer);
+    room._quizTimer = null;
+  }
+}
+
+function scheduleQuizTimer(room) {
+  clearQuizTimer(room);
+  const qz = room && room.quiz;
+  if (!qz || !qz.launched || qz.phase !== "question" || !qz.questionEndsAt) return;
+  const delay = Math.max(20, qz.questionEndsAt - Date.now());
+  room._quizTimer = setTimeout(() => {
+    room._quizTimer = null;
+    if (!room.quiz || !room.quiz.launched || room.quiz.phase !== "question") return;
+    if (Date.now() >= (room.quiz.questionEndsAt || 0)) {
+      finalizeQuestionScores(room.quiz, room.quiz.currentIndex);
+      room.quiz.phase = "reveal";
+      broadcastSnapshot(room, true);
+    }
+  }, delay);
+  if (room._quizTimer.unref) room._quizTimer.unref();
+}
+
 function buildQuizForSnapshot(room, rollNo, isFaculty) {
   const quiz = room.quiz;
   if (!quiz) return null;
   if (!isFaculty && !quiz.launched) return null;
+
+  // Decide & reveal automatically if the timer has elapsed
+  if (quiz.launched && quiz.phase === "question" && quiz.questionEndsAt && Date.now() >= quiz.questionEndsAt) {
+    finalizeQuestionScores(quiz, quiz.currentIndex);
+    quiz.phase = "reveal";
+    clearQuizTimer(room);
+  }
 
   const submission = rollNo ? quiz.submissions.get(rollNo) || null : null;
   const submissionsList = Array.from(quiz.submissions.values());
@@ -709,17 +786,38 @@ function verifyFaculty(req, room, bodyToken) {
   return Boolean(token && room.facultyTokens.has(token));
 }
 
+function resolveAdminRole(adminObj, index) {
+  if (!adminObj) return "session_admin";
+  if (adminObj.role === "creator" || adminObj.role === "session_admin") return adminObj.role;
+  return adminObj.assignedBy === "Sign-up" || index === 0 ? "creator" : "session_admin";
+}
+
 function verifyAdmin(req, bodyToken) {
   const token = bodyToken || req.headers["x-admin-token"];
   return token ? adminTokens.get(token) || null : null;
 }
 
+function requireSessionAdmin(req, res, bodyToken) {
+  const admin = verifyAdmin(req, bodyToken);
+  if (!admin) {
+    json(res, 403, { error: "Session Admin login required." });
+    return null;
+  }
+  if (admin.role !== "session_admin") {
+    json(res, 403, { error: "App Creator only assigns Session Admins. Sign in as a College Session Admin to manage sessions, faculties, and students." });
+    return null;
+  }
+  return admin;
+}
+
 function buildAdminDashboardPayload() {
   return {
-    admins: db.admins.map((a) => ({
+    admins: db.admins.map((a, idx) => ({
       id: a.id,
       name: a.name,
       username: a.username,
+      collegeName: a.collegeName || "College Campus",
+      role: resolveAdminRole(a, idx),
       assignedBy: a.assignedBy || "Self-registered",
       createdAt: a.createdAt
     })),
@@ -886,6 +984,8 @@ const server = http.createServer(async (req, res) => {
         id: crypto.randomBytes(6).toString("hex"),
         name,
         username,
+        role: "creator",
+        collegeName: "App Creator",
         salt,
         hash,
         assignedBy: "Sign-up",
@@ -895,11 +995,17 @@ const server = http.createServer(async (req, res) => {
       saveDb();
 
       const token = crypto.randomBytes(20).toString("hex");
-      adminTokens.set(token, { adminId: admin.id, username: admin.username, name: admin.name });
+      adminTokens.set(token, {
+        adminId: admin.id,
+        username: admin.username,
+        name: admin.name,
+        role: "creator",
+        collegeName: admin.collegeName
+      });
       json(res, 201, {
         ok: true,
         token,
-        admin: { id: admin.id, name: admin.name, username: admin.username }
+        admin: { id: admin.id, name: admin.name, username: admin.username, role: "creator", collegeName: admin.collegeName }
       });
     } catch (err) {
       json(res, 400, { error: err.message });
@@ -912,17 +1018,20 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       const username = String(body.username || "").trim().toLowerCase();
       const password = String(body.password || "");
-      const admin = db.admins.find((a) => a.username === username);
+      const idx = db.admins.findIndex((a) => a.username === username);
+      const admin = idx >= 0 ? db.admins[idx] : null;
       if (!admin || !verifyPassword(password, admin.salt, admin.hash)) {
         json(res, 401, { error: "Invalid username/email or password." });
         return;
       }
+      const role = resolveAdminRole(admin, idx);
+      const collegeName = admin.collegeName || (role === "creator" ? "App Creator" : "College Campus");
       const token = crypto.randomBytes(20).toString("hex");
-      adminTokens.set(token, { adminId: admin.id, username: admin.username, name: admin.name });
+      adminTokens.set(token, { adminId: admin.id, username: admin.username, name: admin.name, role, collegeName });
       json(res, 200, {
         ok: true,
         token,
-        admin: { id: admin.id, name: admin.name, username: admin.username }
+        admin: { id: admin.id, name: admin.name, username: admin.username, role, collegeName }
       });
     } catch (err) {
       json(res, 400, { error: err.message });
@@ -940,7 +1049,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Assign another person as Admin
+  // App Creator assigns a College Session Admin
   if (req.method === "POST" && pathname === "/api/admin/assign-admin") {
     try {
       const body = await parseJsonBody(req);
@@ -949,7 +1058,12 @@ const server = http.createServer(async (req, res) => {
         json(res, 403, { error: "Admin login required." });
         return;
       }
+      if (currentAdmin.role !== "creator") {
+        json(res, 403, { error: "Only the App Creator can assign College Session Admins." });
+        return;
+      }
       const name = String(body.name || "").trim().slice(0, 60);
+      const collegeName = String(body.collegeName || "").trim().slice(0, 70) || "College Campus";
       const username = String(body.username || "").trim().toLowerCase().slice(0, 60);
       const password = String(body.password || "");
       if (!name || !username || password.trim().length < 4) {
@@ -957,36 +1071,59 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (db.admins.some((a) => a.username === username)) {
-        json(res, 409, { error: "Admin with this username already exists." });
+        json(res, 409, { error: "Session Admin with this username already exists." });
         return;
       }
       const { salt, hash } = hashPassword(password);
-      db.admins.push({
+      const newSessionAdmin = {
         id: crypto.randomBytes(6).toString("hex"),
         name,
+        collegeName,
         username,
+        role: "session_admin",
         salt,
         hash,
         assignedBy: currentAdmin.name,
         createdAt: Date.now()
-      });
+      };
+      db.admins.push(newSessionAdmin);
       saveDb();
-      json(res, 201, { ok: true, dashboard: buildAdminDashboardPayload() });
+      json(res, 201, {
+        ok: true,
+        sessionAdmin: { id: newSessionAdmin.id, name, username, collegeName, role: "session_admin" },
+        dashboard: buildAdminDashboardPayload()
+      });
     } catch (err) {
       json(res, 400, { error: err.message });
     }
     return;
   }
 
-  // Admin manages Faculties
+  // App Creator removes a College Session Admin
+  const delAdminMatch = pathname.match(/^\/api\/admin\/admins\/([a-f0-9]+)$/);
+  if (req.method === "DELETE" && delAdminMatch) {
+    const currentAdmin = verifyAdmin(req);
+    if (!currentAdmin || currentAdmin.role !== "creator") {
+      json(res, 403, { error: "Only the App Creator can remove a Session Admin." });
+      return;
+    }
+    const target = db.admins.find((a) => a.id === delAdminMatch[1]);
+    if (!target || resolveAdminRole(target, db.admins.indexOf(target)) === "creator") {
+      json(res, 400, { error: "Cannot delete App Creator account." });
+      return;
+    }
+    db.admins = db.admins.filter((a) => a.id !== delAdminMatch[1]);
+    saveDb();
+    json(res, 200, { ok: true, dashboard: buildAdminDashboardPayload() });
+    return;
+  }
+
+  // Session Admin manages Faculties
   if (req.method === "POST" && pathname === "/api/admin/faculties") {
     try {
       const body = await parseJsonBody(req);
-      const admin = verifyAdmin(req, body.adminToken);
-      if (!admin) {
-        json(res, 403, { error: "Admin login required." });
-        return;
-      }
+      const admin = requireSessionAdmin(req, res, body.adminToken);
+      if (!admin) return;
       const name = String(body.name || "").trim().slice(0, 60);
       const department = String(body.department || "").trim().slice(0, 50) || "General";
       const rawCode = String(body.code || "").trim();
@@ -1017,29 +1154,23 @@ const server = http.createServer(async (req, res) => {
 
   const delFacMatch = pathname.match(/^\/api\/admin\/faculties\/([a-f0-9]+)$/);
   if (req.method === "DELETE" && delFacMatch) {
-    const admin = verifyAdmin(req);
-    if (!admin) {
-      json(res, 403, { error: "Admin login required." });
-      return;
-    }
+    const admin = requireSessionAdmin(req, res);
+    if (!admin) return;
     db.faculties = db.faculties.filter((f) => f.id !== delFacMatch[1]);
     saveDb();
     json(res, 200, { ok: true, dashboard: buildAdminDashboardPayload() });
     return;
   }
 
-  // Admin creates a Class Session (creates live Room + links Faculty & Students)
+  // Session Admin creates a Session (creates live Room + links Faculty & Students)
   if (req.method === "POST" && pathname === "/api/admin/classes") {
     try {
       const body = await parseJsonBody(req);
-      const admin = verifyAdmin(req, body.adminToken);
-      if (!admin) {
-        json(res, 403, { error: "Admin login required." });
-        return;
-      }
+      const admin = requireSessionAdmin(req, res, body.adminToken);
+      if (!admin) return;
       const name = String(body.name || "").trim().slice(0, 70);
       if (!name) {
-        json(res, 400, { error: "Class name is required (e.g. CSD-301 DBMS)." });
+        json(res, 400, { error: "Session name is required (e.g. CSD-301 DBMS)." });
         return;
       }
       let roomCode = String(body.roomCode || "").trim().toUpperCase();
@@ -1090,11 +1221,8 @@ const server = http.createServer(async (req, res) => {
 
   const delClassMatch = pathname.match(/^\/api\/admin\/classes\/([A-Z0-9]+)$/);
   if (req.method === "DELETE" && delClassMatch) {
-    const admin = verifyAdmin(req);
-    if (!admin) {
-      json(res, 403, { error: "Admin login required." });
-      return;
-    }
+    const admin = requireSessionAdmin(req, res);
+    if (!admin) return;
     const code = delClassMatch[1];
     db.classes = db.classes.filter((c) => c.roomCode !== code);
     rooms.delete(code);
@@ -1109,15 +1237,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Admin manages Students
+  // Session Admin manages Students
   if (req.method === "POST" && pathname === "/api/admin/students") {
     try {
       const body = await parseJsonBody(req);
-      const admin = verifyAdmin(req, body.adminToken);
-      if (!admin) {
-        json(res, 403, { error: "Admin login required." });
-        return;
-      }
+      const admin = requireSessionAdmin(req, res, body.adminToken);
+      if (!admin) return;
       const rollNo = normalizeRollNo(body.rollNo);
       const name = String(body.name || "").trim().slice(0, 60) || "Student";
       const roomCode = String(body.roomCode || defaultRoomCode).trim().toUpperCase();
@@ -1144,11 +1269,8 @@ const server = http.createServer(async (req, res) => {
 
   const delStuMatch = pathname.match(/^\/api\/admin\/students\/([a-f0-9]+)$/);
   if (req.method === "DELETE" && delStuMatch) {
-    const admin = verifyAdmin(req);
-    if (!admin) {
-      json(res, 403, { error: "Admin login required." });
-      return;
-    }
+    const admin = requireSessionAdmin(req, res);
+    if (!admin) return;
     db.students = db.students.filter((s) => s.id !== delStuMatch[1]);
     saveDb();
     json(res, 200, { ok: true, dashboard: buildAdminDashboardPayload() });
@@ -1817,12 +1939,16 @@ const server = http.createServer(async (req, res) => {
         createdAt: now,
         questions: generated.questions,
         questionAnswers: new Map(),
+        scoredQuestions: new Set(),
         leaderboard: new Map(),
         submissions: new Map()
       };
 
       if (autoLaunch) {
+        scheduleQuizTimer(room);
         broadcastSnapshot(room, true);
+      } else {
+        clearQuizTimer(room);
       }
 
       json(res, 201, {
@@ -1851,6 +1977,7 @@ const server = http.createServer(async (req, res) => {
       if (body.reset) {
         room.quiz.submissions.clear();
         room.quiz.questionAnswers.clear();
+        if (room.quiz.scoredQuestions) room.quiz.scoredQuestions.clear();
         room.quiz.leaderboard.clear();
         room.quiz.currentIndex = 0;
       }
@@ -1861,8 +1988,10 @@ const server = http.createServer(async (req, res) => {
         room.quiz.phase = "question";
         room.quiz.questionStartedAt = now;
         room.quiz.questionEndsAt = now + (room.quiz.timePerQuestion || 20) * 1000;
+        scheduleQuizTimer(room);
       } else {
         room.quiz.phase = "draft";
+        clearQuizTimer(room);
       }
       broadcastSnapshot(room, true);
       json(res, 200, { ok: true, quiz: buildQuizForSnapshot(room, null, true) });
@@ -1895,19 +2024,27 @@ const server = http.createServer(async (req, res) => {
         qz.phase = "question";
         qz.questionStartedAt = now;
         qz.questionEndsAt = now + (qz.timePerQuestion || 20) * 1000;
+        scheduleQuizTimer(room);
       } else if (action === "reveal") {
+        clearQuizTimer(room);
+        finalizeQuestionScores(qz, qz.currentIndex);
         qz.phase = "reveal";
         qz.questionEndsAt = now;
       } else if (action === "next") {
+        clearQuizTimer(room);
+        finalizeQuestionScores(qz, qz.currentIndex);
         if (qz.currentIndex + 1 < qz.questions.length) {
           qz.currentIndex += 1;
           qz.phase = "question";
           qz.questionStartedAt = now;
           qz.questionEndsAt = now + (qz.timePerQuestion || 20) * 1000;
+          scheduleQuizTimer(room);
         } else {
           qz.phase = "finished";
         }
       } else if (action === "finish") {
+        clearQuizTimer(room);
+        finalizeQuestionScores(qz, qz.currentIndex);
         qz.phase = "finished";
       } else {
         json(res, 400, { error: "Unknown quiz control action." });
@@ -1953,7 +2090,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       const now = Date.now();
-      if (qz.questionEndsAt && now > qz.questionEndsAt + 1500) {
+      if (qz.questionEndsAt && now > qz.questionEndsAt + 500) {
+        finalizeQuestionScores(qz, qz.currentIndex);
+        qz.phase = "reveal";
+        clearQuizTimer(room);
+        broadcastSnapshot(room, true);
         json(res, 409, { error: "Time is up for this question!" });
         return;
       }
@@ -1962,10 +2103,6 @@ const server = http.createServer(async (req, res) => {
         qz.questionAnswers.set(activeQ.id, new Map());
       }
       const qMap = qz.questionAnswers.get(activeQ.id);
-      if (qMap.has(rollNo)) {
-        json(res, 409, { error: "You already locked in your answer for this question." });
-        return;
-      }
 
       const pickedRaw = Array.isArray(body.selectedIndices) ? body.selectedIndices : [];
       const selectedIndices = Array.from(
@@ -1981,30 +2118,21 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const isCorrect =
-        selectedIndices.length === activeQ.correctIndices.length &&
-        selectedIndices.every((v, idx) => v === activeQ.correctIndices[idx]);
-
-      let points = 0;
-      if (isCorrect) {
-        const totalMs = (qz.timePerQuestion || 20) * 1000;
-        const remainingMs = Math.max(0, (qz.questionEndsAt || now) - now);
-        const speedBonus = Math.round(500 * Math.min(1, remainingMs / Math.max(1000, totalMs)));
-        points = 1000 + speedBonus;
-      }
-
-      const answerRecord = { rollNo, selectedIndices, isCorrect, points, answeredAt: now };
+      // Store student choice without scoring or updating points until the timer completes
+      const answerRecord = {
+        rollNo,
+        selectedIndices,
+        isCorrect: null,
+        points: null,
+        decided: false,
+        answeredAt: now
+      };
       qMap.set(rollNo, answerRecord);
-
-      const prevBoard = qz.leaderboard.get(rollNo) || { rollNo, points: 0, correctCount: 0, answeredCount: 0 };
-      prevBoard.points += points;
-      if (isCorrect) prevBoard.correctCount += 1;
-      prevBoard.answeredCount += 1;
-      qz.leaderboard.set(rollNo, prevBoard);
 
       broadcastSnapshot(room);
       json(res, 201, {
         ok: true,
+        pendingDecision: true,
         answer: answerRecord,
         quiz: buildQuizForSnapshot(room, rollNo, false)
       });

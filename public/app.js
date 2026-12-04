@@ -215,11 +215,13 @@
   const facQuizStudioSub = document.getElementById("fac-quiz-studio-sub");
   const btnOpenFacultyQuiz = document.getElementById("btn-open-faculty-quiz");
 
-  // Admin UI
-  const admCountClasses = document.getElementById("adm-count-classes");
-  const admCountFaculties = document.getElementById("adm-count-faculties");
-  const admCountStudents = document.getElementById("adm-count-students");
-  const admCountAdmins = document.getElementById("adm-count-admins");
+  // Admin & Session Admin UI
+  const admRoleSubtitle = document.getElementById("adm-role-subtitle");
+  const tabAdmSessions = document.getElementById("tab-adm-sessions");
+  const tabAdmFaculties = document.getElementById("tab-adm-faculties");
+  const tabAdmStudents = document.getElementById("tab-adm-students");
+  const tabAdmAdmins = document.getElementById("tab-adm-admins");
+  const admCreateSessionCard = document.getElementById("adm-create-session-card");
 
   const admClassForm = document.getElementById("adm-class-form");
   const admClsName = document.getElementById("adm-cls-name");
@@ -242,6 +244,7 @@
 
   const admAssignForm = document.getElementById("adm-assign-form");
   const admNewName = document.getElementById("adm-new-name");
+  const admNewCollege = document.getElementById("adm-new-college");
   const admNewUser = document.getElementById("adm-new-user");
   const admNewPass = document.getElementById("adm-new-pass");
   const admAdminsList = document.getElementById("adm-admins-list");
@@ -841,24 +844,53 @@
     });
   }
 
+  function setActiveAdminTab(tabName) {
+    document.querySelectorAll("[data-adm-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.admTab === tabName);
+    });
+    ["classes", "faculties", "students", "admins"].forEach((p) => {
+      document.getElementById(`adm-panel-${p}`).classList.toggle("hidden", p !== tabName);
+    });
+    state.adminTab = tabName;
+  }
+
+  function applyAdminRoleVisibility() {
+    const isCreator = state.adminUser && state.adminUser.role === "creator";
+    admRoleSubtitle.textContent = isCreator
+      ? "App Creator · Assign & Govern College Session Admins"
+      : `College Session Admin · ${state.adminUser?.collegeName || "Campus"}`;
+
+    tabAdmFaculties.classList.toggle("hidden", isCreator);
+    tabAdmStudents.classList.toggle("hidden", isCreator);
+    admCreateSessionCard.classList.toggle("hidden", isCreator);
+    tabAdmAdmins.classList.toggle("hidden", !isCreator);
+    tabAdmSessions.textContent = isCreator ? "Monitor Sessions" : "Sessions";
+
+    if (isCreator && ["faculties", "students"].includes(state.adminTab)) {
+      setActiveAdminTab("admins");
+    } else if (!isCreator && state.adminTab === "admins") {
+      setActiveAdminTab("classes");
+    } else {
+      setActiveAdminTab(state.adminTab || (isCreator ? "admins" : "classes"));
+    }
+  }
+
   function renderAdminDashboard() {
     const d = state.adminData;
     if (!d) return;
 
-    admCountClasses.textContent = String(d.classes.length);
-    admCountFaculties.textContent = String(d.faculties.length);
-    admCountStudents.textContent = String(d.students.length);
-    admCountAdmins.textContent = String(d.admins.length);
+    applyAdminRoleVisibility();
+    const isCreator = state.adminUser && state.adminUser.role === "creator";
 
-    // Populate Faculty dropdown in Create Class
+    // Populate Faculty dropdown in Create Session
     admClsFaculty.innerHTML = `<option value="">-- Optional: Select Faculty --</option>` +
       d.faculties.map((f) => `<option value="${esc(f.id)}">${esc(f.name)} (${esc(f.department)} · Code ${esc(f.code)})</option>`).join("");
 
-    // Populate Class dropdown in Add Student
-    const classOpts = d.classes.map((c) => `<option value="${esc(c.roomCode)}">${esc(c.name)} (${esc(c.roomCode)})</option>`).join("");
-    admStuRoom.innerHTML = classOpts || `<option value="${esc(state.defaultRoomCode || "")}">Default (${esc(state.defaultRoomCode || "----")})</option>`;
+    // Populate Session dropdown in Add Student
+    const sessionOpts = d.classes.map((c) => `<option value="${esc(c.roomCode)}">${esc(c.name)} (${esc(c.roomCode)})</option>`).join("");
+    admStuRoom.innerHTML = sessionOpts || `<option value="${esc(state.defaultRoomCode || "")}">Default (${esc(state.defaultRoomCode || "----")})</option>`;
 
-    // Classes list
+    // Sessions list
     admClassesList.innerHTML = d.classes.length ? d.classes.map((c) => `
       <article class="admin-card-item">
         <div class="admin-card-top">
@@ -872,7 +904,7 @@
           </div>
           <div class="fac-actions">
             <button type="button" class="btn btn-soft btn-sm" data-adm-qr="${esc(c.roomCode)}">QR</button>
-            <button type="button" class="btn btn-soft btn-sm" data-adm-del-cls="${esc(c.roomCode)}">Delete</button>
+            ${!isCreator ? `<button type="button" class="btn btn-soft btn-sm" data-adm-del-cls="${esc(c.roomCode)}">Delete</button>` : ""}
           </div>
         </div>
         <div class="admin-card-meta">
@@ -881,7 +913,7 @@
           ${c.totalReviews ? `<span>· <strong>${Number(c.avgRating).toFixed(1)} ★</strong> (${c.totalReviews} reviews)</span>` : ""}
         </div>
       </article>
-    `).join("") : `<div class="empty-box">No custom classes created yet. Use the form to create a class session.</div>`;
+    `).join("") : `<div class="empty-box">No sessions created yet.${isCreator ? "" : " Use the form to create a session."}</div>`;
 
     // Faculties list
     admFacultiesList.innerHTML = d.faculties.length ? d.faculties.map((f) => `
@@ -906,7 +938,7 @@
           <div>
             <strong class="mono">${esc(s.rollNo)}</strong> · ${esc(s.name)}
             <div class="admin-card-meta">
-              <span>Class Room: <strong class="mono">${esc(s.roomCode)}</strong></span>
+              <span>Session Room: <strong class="mono">${esc(s.roomCode)}</strong></span>
             </div>
           </div>
           <button type="button" class="btn btn-soft btn-sm" data-adm-del-stu="${s.id}">Remove</button>
@@ -914,7 +946,7 @@
       </article>
     `).join("") : `<div class="empty-box">No students registered yet.</div>`;
 
-    // Admins list
+    // Admins list (App Creator + College Session Admins)
     admAdminsList.innerHTML = d.admins.map((a) => `
       <article class="admin-card-item">
         <div class="admin-card-top">
@@ -922,10 +954,14 @@
             <strong>${esc(a.name)}</strong>
             <div class="admin-card-meta">
               <span>${esc(a.username)}</span>
+              ${a.collegeName ? `<span>· ${esc(a.collegeName)}</span>` : ""}
               <span>· Added via ${esc(a.assignedBy)}</span>
             </div>
           </div>
-          <span class="thanks-tag">Admin</span>
+          <div class="fac-actions">
+            <span class="thanks-tag">${a.role === "creator" ? "App Creator" : "Session Admin"}</span>
+            ${isCreator && a.role !== "creator" ? `<button type="button" class="btn btn-soft btn-sm" data-adm-del-admin="${a.id}">Remove</button>` : ""}
+          </div>
         </div>
       </article>
     `).join("");
@@ -940,25 +976,49 @@
 
     admClassesList.querySelectorAll("[data-adm-del-cls]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await apiRequest(`/api/admin/classes/${encodeURIComponent(btn.dataset.admDelCls)}`, "DELETE");
-        await loadAdminDashboard();
-        showToast("Class removed");
+        try {
+          await apiRequest(`/api/admin/classes/${encodeURIComponent(btn.dataset.admDelCls)}`, "DELETE");
+          await loadAdminDashboard();
+          showToast("Session removed");
+        } catch (err) {
+          showToast(err.message);
+        }
       });
     });
 
     admFacultiesList.querySelectorAll("[data-adm-del-fac]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await apiRequest(`/api/admin/faculties/${encodeURIComponent(btn.dataset.admDelFac)}`, "DELETE");
-        await loadAdminDashboard();
-        showToast("Faculty removed");
+        try {
+          await apiRequest(`/api/admin/faculties/${encodeURIComponent(btn.dataset.admDelFac)}`, "DELETE");
+          await loadAdminDashboard();
+          showToast("Faculty removed");
+        } catch (err) {
+          showToast(err.message);
+        }
       });
     });
 
     admStudentsList.querySelectorAll("[data-adm-del-stu]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await apiRequest(`/api/admin/students/${encodeURIComponent(btn.dataset.admDelStu)}`, "DELETE");
-        await loadAdminDashboard();
-        showToast("Student removed");
+        try {
+          await apiRequest(`/api/admin/students/${encodeURIComponent(btn.dataset.admDelStu)}`, "DELETE");
+          await loadAdminDashboard();
+          showToast("Student removed");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    admAdminsList.querySelectorAll("[data-adm-del-admin]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiRequest(`/api/admin/admins/${encodeURIComponent(btn.dataset.admDelAdmin)}`, "DELETE");
+          await loadAdminDashboard();
+          showToast("Session Admin removed");
+        } catch (err) {
+          showToast(err.message);
+        }
       });
     });
   }
@@ -982,7 +1042,8 @@
     } else if (state.role === "admin") {
       identityPill.classList.remove("hidden", "student");
       identityPill.classList.add("admin");
-      identityPill.textContent = state.adminUser ? state.adminUser.name : "Admin";
+      const labelPrefix = state.adminUser?.role === "creator" ? "App Creator" : "Session Admin";
+      identityPill.textContent = state.adminUser ? `${labelPrefix} · ${state.adminUser.name}` : labelPrefix;
       renderAdminDashboard();
     }
   }
@@ -1220,21 +1281,26 @@
     });
   });
 
+  document.querySelectorAll("[data-adm-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setActiveAdminTab(btn.dataset.admTab));
+  });
+
   // Gateway Hero Drawer Transitions (Start Session & Why Spot?)
-  function toggleHeroDrawer(drawerEl, btnEl, openState) {
+  function toggleHeroDrawer(drawerEl, btnEl, openState, scrollTargetEl, scrollBlock = "nearest") {
     const next = typeof openState === "boolean" ? openState : !drawerEl.classList.contains("is-open");
     drawerEl.classList.toggle("is-open", next);
     drawerEl.setAttribute("aria-hidden", next ? "false" : "true");
     btnEl.setAttribute("aria-expanded", next ? "true" : "false");
     btnEl.classList.toggle("active", next);
     if (next) {
-      setTimeout(() => drawerEl.scrollIntoView({ behavior: "smooth", block: "nearest" }), 90);
+      const target = scrollTargetEl || drawerEl;
+      setTimeout(() => target.scrollIntoView({ behavior: "smooth", block: scrollBlock }), 120);
     }
   }
 
   btnStartSession.addEventListener("click", () => {
     const opening = !gateRolesDrawer.classList.contains("is-open");
-    toggleHeroDrawer(gateRolesDrawer, btnStartSession, opening);
+    toggleHeroDrawer(gateRolesDrawer, btnStartSession, opening, gateRolesDrawer, "nearest");
     if (opening && solutionsDrawer.classList.contains("is-open")) {
       toggleHeroDrawer(solutionsDrawer, btnWhySpot, false);
     }
@@ -1242,7 +1308,8 @@
 
   btnWhySpot.addEventListener("click", () => {
     const opening = !solutionsDrawer.classList.contains("is-open");
-    toggleHeroDrawer(solutionsDrawer, btnWhySpot, opening);
+    const focusSec = document.getElementById("solutions-section");
+    toggleHeroDrawer(solutionsDrawer, btnWhySpot, opening, focusSec, "start");
   });
 
   // Gateway & Auth Events
@@ -1353,6 +1420,7 @@
       state.role = "admin";
       state.adminToken = res.token;
       state.adminUser = res.admin;
+      state.adminTab = res.admin?.role === "creator" ? "admins" : "classes";
       state.facultyToken = null;
       showScreen("admin");
       await loadAdminDashboard();
@@ -1375,11 +1443,12 @@
       state.role = "admin";
       state.adminToken = res.token;
       state.adminUser = res.admin;
+      state.adminTab = "admins";
       state.facultyToken = null;
       showScreen("admin");
       await loadAdminDashboard();
       renderWorkspace();
-      showToast("Admin account created");
+      showToast("App Creator account created");
     } catch (err) {
       adminSignupError.textContent = err.message;
       adminSignupError.classList.remove("hidden");
@@ -1688,7 +1757,7 @@
       state.adminData = res.dashboard;
       state.defaultRoomCode = res.classSession.roomCode;
       renderAdminDashboard();
-      showToast(`Class ${res.classSession.roomCode} created`);
+      showToast(`Session ${res.classSession.roomCode} created`);
     } catch (err) {
       showToast(err.message);
     }
@@ -1736,15 +1805,17 @@
     try {
       const res = await apiPost("/api/admin/assign-admin", {
         name: admNewName.value.trim(),
+        collegeName: admNewCollege.value.trim(),
         username: admNewUser.value.trim(),
         password: admNewPass.value
       });
       admNewName.value = "";
+      admNewCollege.value = "";
       admNewUser.value = "";
       admNewPass.value = "";
       state.adminData = res.dashboard;
       renderAdminDashboard();
-      showToast("New admin assigned");
+      showToast("College Session Admin assigned");
     } catch (err) {
       showToast(err.message);
     }

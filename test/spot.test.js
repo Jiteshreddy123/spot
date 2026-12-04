@@ -72,6 +72,9 @@ test("Client JS scripts compile cleanly and HTML structural invariants hold", as
   const quizHtml = await quizRoute.text();
   assert.ok(quizHtml.includes("Spot Real Timed Quiz"));
   assert.ok(html.includes("btn-start-session") && html.includes("btn-why-spot"));
+  assert.ok(html.includes("hero-spot-title") && !html.includes("rt-highlight"));
+  assert.ok(!html.includes("adm-count-classes") && !html.includes("adm-count-admins"));
+  assert.ok(!html.includes("Gemini 3.1") && !quizHtml.includes("Gemini 3.1"));
   assert.ok(!html.toLowerCase().includes("kahoot") && !quizHtml.toLowerCase().includes("kahoot"));
 });
 
@@ -85,7 +88,7 @@ test("Static assets negotiate gzip compression and ETag 304 caching", async () =
   assert.equal(cached.status, 304);
 });
 
-test("Admin signup security lock, validation, and classroom setup", async () => {
+test("App Creator vs College Session Admin separation and session setup", async () => {
   const blankPass = await fetch(`${base}/api/admin/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -93,13 +96,13 @@ test("Admin signup security lock, validation, and classroom setup", async () => 
   });
   assert.equal(blankPass.status, 400);
 
-  const first = await (await fetch(`${base}/api/admin/signup`, {
+  const creator = await (await fetch(`${base}/api/admin/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Sample Admin", username: "admin@example.edu", password: "samplePass123" })
+    body: JSON.stringify({ name: "App Creator", username: "creator@example.edu", password: "samplePass123" })
   })).json();
-  assert.ok(first.ok && first.token);
-  adminToken = first.token;
+  assert.ok(creator.ok && creator.token && creator.admin.role === "creator");
+  const creatorToken = creator.token;
 
   const second = await fetch(`${base}/api/admin/signup`, {
     method: "POST",
@@ -107,6 +110,35 @@ test("Admin signup security lock, validation, and classroom setup", async () => 
     body: JSON.stringify({ name: "Attacker", username: "evil@example.edu", password: "pass123" })
   });
   assert.equal(second.status, 403);
+
+  // App Creator cannot directly create faculty or sessions (belongs to College Session Admin)
+  const creatorBlocked = await fetch(`${base}/api/admin/classes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Token": creatorToken },
+    body: JSON.stringify({ name: "CS-101", roomCode })
+  });
+  assert.equal(creatorBlocked.status, 403);
+
+  // App Creator assigns a College Session Admin
+  const assigned = await (await fetch(`${base}/api/admin/assign-admin`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Token": creatorToken },
+    body: JSON.stringify({
+      name: "Campus Coordinator",
+      collegeName: "Sample Engineering College",
+      username: "sessionadmin@college.edu",
+      password: "collegePass123"
+    })
+  })).json();
+  assert.ok(assigned.ok && assigned.sessionAdmin.role === "session_admin");
+
+  const saLogin = await (await fetch(`${base}/api/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "sessionadmin@college.edu", password: "collegePass123" })
+  })).json();
+  assert.ok(saLogin.ok && saLogin.token && saLogin.admin.role === "session_admin");
+  adminToken = saLogin.token;
 
   const weakCode = await fetch(`${base}/api/admin/faculties`, {
     method: "POST",
@@ -300,7 +332,7 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
     });
     assert.equal(dup.status, 409);
 
-    // 3. Real Timed live per-question round + speed bonus + leaderboard
+    // 3. Real Timed round: points stay undecided while timer runs, and calculate ONLY once timer finishes / reveals
     const started = await (await origFetch(`${base}/api/quiz/control`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
@@ -310,19 +342,24 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
     assert.equal(started.quiz.currentIndex, 0);
 
     const q0 = started.quiz.questions[0];
-    const kAns = await (await origFetch(`${base}/api/quiz/answer`, {
+    const wrongIndex = [0, 1, 2, 3].find((i) => !q0.correctIndices.includes(i));
+    const kPick1 = await (await origFetch(`${base}/api/quiz/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: [wrongIndex] })
+    })).json();
+    assert.ok(kPick1.ok && kPick1.pendingDecision === true);
+    assert.equal(kPick1.answer.points, null, "Points must NOT be added before timer finishes");
+    assert.equal(kPick1.quiz.myPoints, 0);
+
+    // Student changes selection before timer ends — still 0 pts until timer finishes
+    const kPick2 = await (await origFetch(`${base}/api/quiz/answer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: q0.correctIndices })
     })).json();
-    assert.ok(kAns.ok && kAns.answer.isCorrect && kAns.answer.points >= 1000);
-
-    const kDup = await origFetch(`${base}/api/quiz/answer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: q0.correctIndices })
-    });
-    assert.equal(kDup.status, 409);
+    assert.ok(kPick2.ok && kPick2.answer.decided === false);
+    assert.equal(kPick2.quiz.myPoints, 0);
 
     const revealed = await (await origFetch(`${base}/api/quiz/control`, {
       method: "POST",
@@ -330,7 +367,15 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
       body: JSON.stringify({ roomCode, action: "reveal" })
     })).json();
     assert.equal(revealed.quiz.phase, "reveal");
-    assert.ok(revealed.quiz.leaderboard.some((r) => r.rollNo === "23CSD041"));
+    const boardRow = revealed.quiz.leaderboard.find((r) => r.rollNo === "23CSD041");
+    assert.ok(boardRow && boardRow.points >= 1000, "Points must be decided & added on reveal / timer completion");
+
+    const afterReveal = await origFetch(`${base}/api/quiz/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: q0.correctIndices })
+    });
+    assert.equal(afterReveal.status, 409, "Cannot answer after timer completed / reveal");
 
     const nextQ = await (await origFetch(`${base}/api/quiz/control`, {
       method: "POST",
