@@ -77,10 +77,14 @@
   const btnExitRole = document.getElementById("btn-exit-role");
 
   const roleGate = document.getElementById("role-gate");
+  const gatePanelHero = document.getElementById("gate-panel-hero");
+  const gatePanelRoles = document.getElementById("gate-panel-roles");
+  const gatePanelWhy = document.getElementById("gate-panel-why");
   const btnStartSession = document.getElementById("btn-start-session");
   const btnWhySpot = document.getElementById("btn-why-spot");
-  const gateRolesDrawer = document.getElementById("gate-roles-drawer");
-  const solutionsDrawer = document.getElementById("solutions-drawer");
+  const btnRolesBack = document.getElementById("btn-roles-back");
+  const btnWhyBack = document.getElementById("btn-why-back");
+  const btnWhyStart = document.getElementById("btn-why-start");
   const chooseStudentBtn = document.getElementById("choose-student");
   const chooseFacultyBtn = document.getElementById("choose-faculty");
   const chooseAdminBtn = document.getElementById("choose-admin");
@@ -308,9 +312,32 @@
     } catch (_) {}
   }
 
-  function showScreen(screen) {
+  function showGateSubView(sub) {
+    const panels = {
+      hero: gatePanelHero,
+      roles: gatePanelRoles,
+      why: gatePanelWhy
+    };
+    for (const [key, el] of Object.entries(panels)) {
+      if (!el) continue;
+      if (key === sub) {
+        el.classList.remove("hidden", "panel-swap-in");
+        void el.offsetWidth;
+        el.classList.add("panel-swap-in");
+      } else {
+        el.classList.add("hidden");
+        el.classList.remove("panel-swap-in");
+      }
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function showScreen(screen, gateSub = "hero") {
     state.screen = screen;
     roleGate.classList.toggle("hidden", screen !== "gate");
+    if (screen === "gate") {
+      showGateSubView(gateSub);
+    }
     studentAuth.classList.toggle("hidden", screen !== "student-auth");
     facultyAuth.classList.toggle("hidden", screen !== "faculty-auth");
     adminAuth.classList.toggle("hidden", screen !== "admin-auth");
@@ -1285,31 +1312,20 @@
     btn.addEventListener("click", () => setActiveAdminTab(btn.dataset.admTab));
   });
 
-  // Gateway Hero Drawer Transitions (Start Session & Why Spot?)
-  function toggleHeroDrawer(drawerEl, btnEl, openState, scrollTargetEl, scrollBlock = "nearest") {
-    const next = typeof openState === "boolean" ? openState : !drawerEl.classList.contains("is-open");
-    drawerEl.classList.toggle("is-open", next);
-    drawerEl.setAttribute("aria-hidden", next ? "false" : "true");
-    btnEl.setAttribute("aria-expanded", next ? "true" : "false");
-    btnEl.classList.toggle("active", next);
-    if (next) {
-      const target = scrollTargetEl || drawerEl;
-      setTimeout(() => target.scrollIntoView({ behavior: "smooth", block: scrollBlock }), 120);
-    }
-  }
+  // Gateway Full-Screen View Transitions (Hero <-> Start Session <-> Why Spot Orbit)
+  btnStartSession.addEventListener("click", () => showGateSubView("roles"));
+  btnWhySpot.addEventListener("click", () => showGateSubView("why"));
+  btnRolesBack.addEventListener("click", () => showGateSubView("hero"));
+  btnWhyBack.addEventListener("click", () => showGateSubView("hero"));
+  btnWhyStart.addEventListener("click", () => showGateSubView("roles"));
 
-  btnStartSession.addEventListener("click", () => {
-    const opening = !gateRolesDrawer.classList.contains("is-open");
-    toggleHeroDrawer(gateRolesDrawer, btnStartSession, opening, gateRolesDrawer, "nearest");
-    if (opening && solutionsDrawer.classList.contains("is-open")) {
-      toggleHeroDrawer(solutionsDrawer, btnWhySpot, false);
-    }
-  });
-
-  btnWhySpot.addEventListener("click", () => {
-    const opening = !solutionsDrawer.classList.contains("is-open");
-    const focusSec = document.getElementById("solutions-section");
-    toggleHeroDrawer(solutionsDrawer, btnWhySpot, opening, focusSec, "start");
+  // Allow touch/click tap on circular Why Spot nodes in addition to hover
+  document.querySelectorAll(".sol-circle").forEach((circle) => {
+    circle.addEventListener("click", () => {
+      const wasActive = circle.classList.contains("is-active");
+      document.querySelectorAll(".sol-circle").forEach((c) => c.classList.remove("is-active"));
+      if (!wasActive) circle.classList.add("is-active");
+    });
   });
 
   // Gateway & Auth Events
@@ -1346,9 +1362,9 @@
     adminLoginUser.focus();
   });
 
-  studentBack.addEventListener("click", () => showScreen("gate"));
-  facultyBack.addEventListener("click", () => showScreen("gate"));
-  adminBack.addEventListener("click", () => showScreen("gate"));
+  studentBack.addEventListener("click", () => showScreen("gate", "roles"));
+  facultyBack.addEventListener("click", () => showScreen("gate", "roles"));
+  adminBack.addEventListener("click", () => showScreen("gate", "roles"));
 
   tabAdminLogin.addEventListener("click", () => {
     tabAdminLogin.classList.add("active");
