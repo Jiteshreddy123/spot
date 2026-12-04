@@ -5,6 +5,29 @@ const os = require("os");
 const crypto = require("crypto");
 const zlib = require("zlib");
 
+// Load .env locally without requiring external dotenv packages
+(function loadLocalEnv() {
+  const envPath = path.join(__dirname, ".env");
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (!(key in process.env) || process.env[key] === "") {
+        process.env[key] = val;
+      }
+    }
+  } catch (_) {}
+})();
+
 const PORT = Number(process.env.PORT) || 3000;
 const ENV_FACULTY_CODE = (process.env.FACULTY_CODE || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
@@ -715,8 +738,22 @@ function broadcast(room, event, payloadBuilder) {
   }
 }
 
-function broadcastSnapshot(room) {
-  broadcast(room, "snapshot", (clientId, isFaculty, rollNo) => buildSnapshot(room, clientId, isFaculty, rollNo));
+function broadcastSnapshot(room, immediate = false) {
+  if (!room) return;
+  if (immediate) {
+    if (room._broadcastTimer) {
+      clearTimeout(room._broadcastTimer);
+      room._broadcastTimer = null;
+    }
+    broadcast(room, "snapshot", (clientId, isFaculty, rollNo) => buildSnapshot(room, clientId, isFaculty, rollNo));
+    return;
+  }
+  if (room._broadcastTimer) return;
+  room._broadcastTimer = setTimeout(() => {
+    room._broadcastTimer = null;
+    broadcast(room, "snapshot", (clientId, isFaculty, rollNo) => buildSnapshot(room, clientId, isFaculty, rollNo));
+  }, 50);
+  if (room._broadcastTimer.unref) room._broadcastTimer.unref();
 }
 
 function json(res, status, data) {
@@ -784,7 +821,7 @@ function buildAdminDashboardPayload() {
   };
 }
 
-function serveStatic(reqPath, res) {
+function serveStatic(req, reqPath, res) {
   const cleanPath = reqPath === "/" ? "/index.html" : reqPath;
   const resolved = path.normalize(path.join(PUBLIC_DIR, cleanPath));
   if (!resolved.startsWith(PUBLIC_DIR)) {
@@ -799,10 +836,35 @@ function serveStatic(reqPath, res) {
       return;
     }
     const ext = path.extname(resolved);
-    res.writeHead(200, {
+    const etag = `"${crypto.createHash("sha1").update(content).digest("hex").slice(0, 16)}"`;
+    const headers = {
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      "Cache-Control": "no-cache"
-    });
+      "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=300, must-revalidate",
+      "ETag": etag,
+      "Vary": "Accept-Encoding"
+    };
+
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+
+    const acceptEnc = String(req.headers["accept-encoding"] || "");
+    if (content.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
+      zlib.gzip(content, (gzErr, compressed) => {
+        if (!gzErr) {
+          res.writeHead(200, { ...headers, "Content-Encoding": "gzip" });
+          res.end(compressed);
+          return;
+        }
+        res.writeHead(200, headers);
+        res.end(content);
+      });
+      return;
+    }
+
+    res.writeHead(200, headers);
     res.end(content);
   });
 }
@@ -1923,7 +1985,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET") {
-    serveStatic(pathname, res);
+    serveStatic(req, pathname, res);
     return;
   }
 
