@@ -131,6 +131,9 @@
   const reviewComment = document.getElementById("review-comment");
   const btnSubmitReview = document.getElementById("btn-submit-review");
   const reviewError = document.getElementById("review-error");
+  const studentAiAnswersCard = document.getElementById("student-ai-answers-card");
+  const stuAiAnswersCount = document.getElementById("stu-ai-answers-count");
+  const stuAiAnswersList = document.getElementById("stu-ai-answers-list");
   const studentQuizCard = document.getElementById("student-quiz-card");
   const stuQuizMeta = document.getElementById("stu-quiz-meta");
   const stuQuizTitle = document.getElementById("stu-quiz-title");
@@ -171,6 +174,7 @@
   const facReviewAvg = document.getElementById("fac-review-avg");
   const facReviewCount = document.getElementById("fac-review-count");
   const facReviewTags = document.getElementById("fac-review-tags");
+  const facAiDoubtStatus = document.getElementById("fac-ai-doubt-status");
   const facReviewComments = document.getElementById("fac-review-comments");
   const urgentBanner = document.getElementById("urgent-banner");
   const urgentBannerTitle = document.getElementById("urgent-banner-title");
@@ -501,6 +505,12 @@
               <span class="item-time">${formatTime(it.createdAt)}</span>
             </div>
             <div class="item-text">${esc(it.text)}</div>
+            ${it.aiAnswer ? `
+              <div class="ai-answer-box">
+                <span class="ai-answer-label">Private AI Answer · Only you see this</span>
+                <div class="ai-answer-text">${esc(it.aiAnswer.text)}</div>
+              </div>
+            ` : ""}
             <div class="item-foot">
               <span class="item-author">${esc(it.author)} · ${voteLabel}</span>
               ${it.status !== "resolved" ? `
@@ -519,8 +529,35 @@
     }
 
     renderResourcesList(studentResourcesList, false);
+    renderStudentAiAnswers(doubts);
     renderStudentReview();
     renderStudentQuizCard();
+  }
+
+  function renderStudentAiAnswers(doubts) {
+    const answeredMine = (doubts || []).filter((it) => it.aiAnswer && it.aiAnswer.text);
+    if (answeredMine.length === 0) {
+      studentAiAnswersCard.classList.add("hidden");
+      stuAiAnswersList.innerHTML = "";
+      return;
+    }
+    studentAiAnswersCard.classList.remove("hidden");
+    stuAiAnswersCount.textContent = String(answeredMine.length);
+    stuAiAnswersList.innerHTML = answeredMine.map((it) => `
+      <article class="item-card doubt">
+        <div class="item-top">
+          <div class="item-label">
+            <span>Your Unanswered Doubt</span>
+          </div>
+          <span class="item-time">${formatTime(it.createdAt)}</span>
+        </div>
+        <div class="item-text">${esc(it.text)}</div>
+        <div class="ai-answer-box">
+          <span class="ai-answer-label">Gemini AI Private Explanation</span>
+          <div class="ai-answer-text">${esc(it.aiAnswer.text)}</div>
+        </div>
+      </article>
+    `).join("");
   }
 
   function quizTypeLabel(t) {
@@ -656,6 +693,12 @@
           <span class="item-time">${formatTime(it.createdAt)}</span>
         </div>
         <div class="item-text">${esc(it.text)}</div>
+        ${it.aiAnswer ? `
+          <div class="ai-answer-box">
+            <span class="ai-answer-label">Sent privately to student by Gemini AI after class</span>
+            <div class="ai-answer-text">${esc(it.aiAnswer.text)}</div>
+          </div>
+        ` : ""}
         ${it.status !== "resolved" ? `
           <div class="item-foot">
             <span></span>
@@ -817,6 +860,14 @@
     facReviewTags.innerHTML = tagEntries.length
       ? tagEntries.map(([tag, cnt]) => `<span class="review-summary-chip">${esc(tag)} (${cnt})</span>`).join("")
       : `<span class="muted">${isOpen ? "Waiting for student ratings..." : "No tags selected."}</span>`;
+
+    if (rev.aiDoubtStatus && rev.aiDoubtStatus.message) {
+      facAiDoubtStatus.textContent = rev.aiDoubtStatus.message;
+      facAiDoubtStatus.classList.remove("hidden");
+    } else {
+      facAiDoubtStatus.textContent = "";
+      facAiDoubtStatus.classList.add("hidden");
+    }
 
     const comments = rev.comments || [];
     facReviewComments.innerHTML = comments.length

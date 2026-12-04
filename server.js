@@ -167,6 +167,7 @@ function createRoomState(code, pin, className, facultyName) {
     pausedDoubts: false,
     reviewOpen: false,
     reviews: new Map(), // rollNo -> { rating, tags, comment, createdAt }
+    aiDoubtStatus: null, // null | { state: 'running'|'done'|'error'|'no_key', answeredCount, message }
     quiz: null, // { id, title, difficulty, questionModel, generator, sourceLabel, launched, createdAt, questions, submissions }
     items: [], // { id, type, text, rollNo, clientId, status, createdAt, votes: Set<string> }
     resources: [], // { id, title, noteText, fileName, fileSize, storedName, createdAt }
@@ -199,18 +200,21 @@ function getRoom(code) {
   return r || null;
 }
 
-function serializeItem(item, clientId, isFaculty) {
-  const isOwner = Boolean(clientId && item.clientId === clientId);
+function serializeItem(item, clientId, isFaculty, rollNo) {
+  const isOwner = Boolean((clientId && item.clientId === clientId) || (rollNo && item.rollNo === rollNo));
   return {
     id: item.id,
     type: item.type,
     text: item.text,
     rollNo: isFaculty ? item.rollNo : undefined,
     author: isFaculty ? item.rollNo : (isOwner ? `You (${item.rollNo})` : "Classmate"),
+    isOwner,
     status: item.status,
     createdAt: item.createdAt,
     votes: item.votes.size,
-    voted: clientId ? item.votes.has(clientId) : false
+    voted: clientId ? item.votes.has(clientId) : false,
+    // Strictly private to the asking student (and visible to faculty for transparency)
+    aiAnswer: item.aiAnswer && (isOwner || isFaculty) ? item.aiAnswer : undefined
   };
 }
 
@@ -288,7 +292,8 @@ function buildReviewSummary(room, rollNo, isFaculty) {
     avgRating,
     tagCounts,
     ratingCounts,
-    comments
+    comments,
+    aiDoubtStatus: room.aiDoubtStatus || null
   };
 }
 
@@ -467,9 +472,11 @@ async function generateQuizWithGemini({ apiKey, pdfBase64, topicText, title, dif
   };
 }
 
-function visibleItemsFor(room, clientId, isFaculty) {
+function visibleItemsFor(room, clientId, isFaculty, rollNo) {
   if (isFaculty) return room.items;
-  return room.items.filter((it) => it.type === "doubt" || (clientId && it.clientId === clientId));
+  return room.items.filter(
+    (it) => it.type === "doubt" || (clientId && it.clientId === clientId) || (rollNo && it.rollNo === rollNo)
+  );
 }
 
 function buildSnapshot(room, clientId, isFaculty, rollNo) {
@@ -482,11 +489,105 @@ function buildSnapshot(room, clientId, isFaculty, rollNo) {
     connectedCount: getUniqueStudentCount(room),
     students: isFaculty ? getRoomStudentsList(room) : undefined,
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
-    items: visibleItemsFor(room, clientId, isFaculty).map((it) => serializeItem(it, clientId, isFaculty)),
+    items: visibleItemsFor(room, clientId, isFaculty, rollNo).map((it) => serializeItem(it, clientId, isFaculty, rollNo)),
     resources: room.resources.map(serializeResource),
     review: buildReviewSummary(room, rollNo, isFaculty),
     quiz: buildQuizForSnapshot(room, rollNo, isFaculty)
   };
+}
+
+async function answerUnresolvedDoubtsWithGemini(room) {
+  const unresolved = room.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer);
+  if (unresolved.length === 0) return;
+
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    room.aiDoubtStatus = {
+      state: "no_key",
+      answeredCount: 0,
+      message: `${unresolved.length} unanswered doubt(s) need GEMINI_API_KEY in .env to auto-answer privately.`
+    };
+    broadcastSnapshot(room, true);
+    return;
+  }
+
+  if (room._aiDoubtsRunning) return;
+  room._aiDoubtsRunning = true;
+  room.aiDoubtStatus = {
+    state: "running",
+    answeredCount: 0,
+    message: `Gemini AI is preparing private answers for ${unresolved.length} missed doubt(s)...`
+  };
+  broadcastSnapshot(room, true);
+
+  try {
+    const contextNotes = (room.resources || [])
+      .slice(0, 8)
+      .map((r) => `- ${r.title}${r.noteText ? `: ${r.noteText.slice(0, 220)}` : ""}`)
+      .join("\n");
+
+    const questionsPayload = unresolved.map((d) => ({ id: d.id, question: d.text }));
+    const promptText = [
+      `You are an expert university teaching assistant for "${room.className}"${room.facultyName ? ` (Faculty: ${room.facultyName})` : ""}.`,
+      "The live class just ended, and the following student doubts went unanswered during lecture.",
+      "Provide a clear, accurate, concise 2-4 sentence answer for EACH student question below.",
+      contextNotes ? `Class materials shared today:\n${contextNotes}\n` : "",
+      `Questions JSON:\n${JSON.stringify(questionsPayload)}`,
+      `Return valid JSON only: {"answers":[{"id":"exact_item_id","answer":"your clear explanation"}]}`
+    ].filter(Boolean).join("\n");
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: promptText }] }],
+        generationConfig: {
+          temperature: 0.35,
+          responseMimeType: "application/json"
+        }
+      })
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      throw new Error(`Gemini API ${resp.status}: ${errText.slice(0, 120)}`);
+    }
+
+    const data = await resp.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+    const parsed = JSON.parse(cleaned);
+    const list = Array.isArray(parsed.answers) ? parsed.answers : [];
+
+    const byId = new Map(unresolved.map((u) => [u.id, u]));
+    let answeredCount = 0;
+    for (const entry of list) {
+      const target = entry && byId.get(String(entry.id || ""));
+      const ans = String(entry?.answer || "").trim().slice(0, 1200);
+      if (target && ans) {
+        target.aiAnswer = { text: ans, answeredAt: Date.now() };
+        answeredCount++;
+      }
+    }
+
+    room.aiDoubtStatus = {
+      state: "done",
+      answeredCount,
+      message: answeredCount > 0
+        ? `Gemini AI privately answered ${answeredCount} unanswered doubt${answeredCount === 1 ? "" : "s"}.`
+        : "No unanswered doubts needed AI responses."
+    };
+  } catch (err) {
+    room.aiDoubtStatus = {
+      state: "error",
+      answeredCount: 0,
+      message: `AI doubt answering failed: ${err.message}`
+    };
+  } finally {
+    room._aiDoubtsRunning = false;
+    broadcastSnapshot(room, true);
+  }
 }
 
 function sendSse(res, event, data) {
@@ -1441,7 +1542,9 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, { ok: true, pausedMistakes: room.pausedMistakes, pausedDoubts: room.pausedDoubts });
       } else if (action === "start_review") {
         room.reviewOpen = true;
-        broadcastSnapshot(room);
+        broadcastSnapshot(room, true);
+        // After class ends, privately answer any unresolved student doubts with Gemini AI
+        answerUnresolvedDoubtsWithGemini(room);
         json(res, 200, { ok: true, reviewOpen: true });
       } else if (action === "close_review") {
         room.reviewOpen = false;

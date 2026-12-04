@@ -2247,3 +2247,43 @@ html, body {
   .app-shell { padding: 14px 12px 44px; }
   .mode-cards { grid-template-columns: 1fr; }
 }
+
+/* Private Post-Class AI Answers for Missed Doubts */
+.ai-answers-card {
+  background: linear-gradient(155deg, #ffffff 0%, var(--lav-bg) 100%);
+  border-color: var(--lav-border);
+  margin-bottom: 18px;
+  animation: fadeSlide 0.25s ease-out;
+}
+
+.ai-answer-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--lav-border);
+  background: var(--lav-bg);
+}
+
+.ai-answer-label {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lav-ink);
+  margin-bottom: 4px;
+}
+
+.ai-answer-text {
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.ai-status-note {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  color: var(--lav-ink);
+  font-weight: 600;
+}

@@ -238,6 +238,18 @@
         </form>
       </section>
 
+      <!-- Private AI Answers for Unresolved Doubts (shown only to the asking student after class ends) -->
+      <section class="surface-card ai-answers-card hidden" id="student-ai-answers-card">
+        <div class="review-head">
+          <div>
+            <span class="role-kicker">Private Post-Class Help · Only You Can See This</span>
+            <h2>AI Answers for Your Missed Doubts</h2>
+          </div>
+          <span class="count-pill count-lav" id="stu-ai-answers-count">0</span>
+        </div>
+        <div id="stu-ai-answers-list" class="feed-list"></div>
+      </section>
+
       <!-- Live AI Quiz Card (shown to students when faculty launches a quiz) -->
       <section class="surface-card quiz-live-card hidden" id="student-quiz-card">
         <div class="review-head">
@@ -388,6 +400,7 @@
           </div>
         </div>
         <div class="review-tag-summary" id="fac-review-tags"></div>
+        <div class="muted ai-status-note hidden" id="fac-ai-doubt-status"></div>
         <div id="fac-review-comments" class="feed-list" style="margin-top: 10px;"></div>
       </section>
 

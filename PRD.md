@@ -40,6 +40,7 @@
 | **QR & Join Link Modal** | Done | Clickable `Room <CODE>` badge opens QR SVG, `Room <CODE>`, labeled `Link` + `Copy Link` button |
 | **Resource Sharing** | Done | Up to 5 MB attachments (`data/uploads/`) + notes/code snippets pushed live |
 | **PDF AI Quiz Generator** | Done | PDF upload / topic notes -> `Easy`/`Medium`/`Hard`, `3/5/10/15` Qs, `Single`/`Multiple`/`True-False`/`Mixed` powered by `GEMINI_API_KEY` |
+| **Post-Class Private AI Doubt Answers** | Done | On `End & Review`, Gemini AI privately answers any unresolved student doubts (visible only to the asking student) |
 | **End-of-Class Review** | Done | 1–5 stars + quick tags + optional comment (1 per Roll No) aggregated in real time |
 | **Bandwidth Optimizations** | Done | `ETag` (`304 Not Modified`), `gzip` static compression, `50ms` SSE snapshot coalescing |
 

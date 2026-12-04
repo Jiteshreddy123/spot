@@ -295,3 +295,95 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
     else process.env.GEMINI_API_KEY = prevKey;
   }
 });
+
+test("Unanswered doubts receive private Gemini AI answers after class ends", async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const origFetch = global.fetch;
+
+  try {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+
+    const dA = await (await origFetch(`${base}/api/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, clientId: "sA", rollNo: "23CSD051", type: "doubt", text: "Why does B+ tree store all values in leaves?" })
+    })).json();
+    assert.ok(dA.item && dA.item.id);
+
+    const dB = await (await origFetch(`${base}/api/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, clientId: "sB", rollNo: "23CSD052", type: "doubt", text: "What is primary key uniqueness?" })
+    })).json();
+    assert.ok(dB.item && dB.item.id);
+
+    // Faculty resolves Doubt B during class; leaves Doubt A unanswered
+    await origFetch(`${base}/api/items/${dB.item.id}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, status: "resolved" })
+    });
+
+    let answeredIds = [];
+    global.fetch = async (url, opts) => {
+      if (String(url).startsWith("https://generativelanguage.googleapis.com/")) {
+        const payload = JSON.parse(opts.body);
+        const prompt = payload.contents[0].parts[0].text;
+        const m = prompt.match(/Questions JSON:\n([^\n]+)/);
+        const parsedQs = m ? JSON.parse(m[1]) : [];
+        answeredIds = parsedQs.map((q) => q.id);
+        return new Response(
+          JSON.stringify({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    answers: parsedQs.map((q) => ({
+                      id: q.id,
+                      answer: "B+ trees keep all record pointers at leaf level so range scans only traverse linked leaf nodes."
+                    }))
+                  })
+                }]
+              }
+            }]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch(url, opts);
+    };
+
+    const endRes = await (await origFetch(`${base}/api/session/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "start_review" })
+    })).json();
+    assert.ok(endRes.ok && endRes.reviewOpen);
+
+    // Poll briefly for async Gemini post-class answer completion
+    let snapA = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      snapA = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`);
+      const targetA = snapA.items.find((i) => i.id === dA.item.id);
+      if (targetA && targetA.aiAnswer) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+
+    // Doubt B (answered by faculty) must NOT be sent to Gemini; Doubt A MUST receive a private AI answer
+    assert.ok(answeredIds.includes(dA.item.id));
+    assert.ok(!answeredIds.includes(dB.item.id));
+
+    const itemAForOwner = snapA.items.find((i) => i.id === dA.item.id);
+    assert.ok(itemAForOwner.aiAnswer && itemAForOwner.aiAnswer.text.includes("B+ trees"));
+
+    // Verify Student B cannot see Student A's private AI answer
+    const snapB = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sB&rollNo=23CSD052`);
+    const itemAForOther = snapB.items.find((i) => i.id === dA.item.id);
+    assert.ok(itemAForOther, "Doubt text remains in class feed");
+    assert.equal(itemAForOther.aiAnswer, undefined, "AI answer must stay strictly private to the asking student");
+  } finally {
+    global.fetch = origFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+});
