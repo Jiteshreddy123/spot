@@ -52,6 +52,9 @@
     items: [],
     resources: [],
     review: null,
+    quiz: null,
+    quizAnswers: {},
+    quizFile: null,
     selectedRating: 0,
     selectedReviewTags: new Set(),
     rectifiedAlertIds: new Set(),
@@ -128,6 +131,13 @@
   const reviewComment = document.getElementById("review-comment");
   const btnSubmitReview = document.getElementById("btn-submit-review");
   const reviewError = document.getElementById("review-error");
+  const studentQuizCard = document.getElementById("student-quiz-card");
+  const stuQuizMeta = document.getElementById("stu-quiz-meta");
+  const stuQuizTitle = document.getElementById("stu-quiz-title");
+  const stuQuizBadge = document.getElementById("stu-quiz-badge");
+  const stuQuizBody = document.getElementById("stu-quiz-body");
+  const stuQuizError = document.getElementById("stu-quiz-error");
+  const btnSubmitQuiz = document.getElementById("btn-submit-quiz");
 
   const btnTypeMistake = document.getElementById("btn-type-mistake");
   const btnTypeDoubt = document.getElementById("btn-type-doubt");
@@ -170,6 +180,7 @@
   const facMistakesPanel = document.getElementById("fac-mistakes-panel");
   const facDoubtsPanel = document.getElementById("fac-doubts-panel");
   const facSharePanel = document.getElementById("fac-share-panel");
+  const facQuizPanel = document.getElementById("fac-quiz-panel");
   const tabMistakesCount = document.getElementById("tab-mistakes-count");
   const tabFacDoubtsCount = document.getElementById("tab-fac-doubts-count");
   const facMistakesBadge = document.getElementById("fac-mistakes-badge");
@@ -189,6 +200,27 @@
   const resText = document.getElementById("res-text");
   const resStatus = document.getElementById("res-status");
   const btnShareResource = document.getElementById("btn-share-resource");
+
+  // Faculty AI Quiz Generator UI
+  const facQuizBadge = document.getElementById("fac-quiz-badge");
+  const quizGenForm = document.getElementById("quiz-gen-form");
+  const quizDropzone = document.getElementById("quiz-dropzone");
+  const quizPdfInput = document.getElementById("quiz-pdf-input");
+  const quizPdfLabel = document.getElementById("quiz-pdf-label");
+  const quizTitleInput = document.getElementById("quiz-title-input");
+  const quizDifficulty = document.getElementById("quiz-difficulty");
+  const quizCount = document.getElementById("quiz-count");
+  const quizModel = document.getElementById("quiz-model");
+  const quizTopicText = document.getElementById("quiz-topic-text");
+  const quizGenStatus = document.getElementById("quiz-gen-status");
+  const btnGenerateQuiz = document.getElementById("btn-generate-quiz");
+  const facQuizWorkspace = document.getElementById("fac-quiz-workspace");
+  const facQuizTitle = document.getElementById("fac-quiz-title");
+  const facQuizMeta = document.getElementById("fac-quiz-meta");
+  const btnLaunchQuiz = document.getElementById("btn-launch-quiz");
+  const btnCloseQuiz = document.getElementById("btn-close-quiz");
+  const facQuizPreview = document.getElementById("fac-quiz-preview");
+  const facQuizResults = document.getElementById("fac-quiz-results");
 
   // Admin UI
   const admCountClasses = document.getElementById("adm-count-classes");
@@ -488,6 +520,93 @@
 
     renderResourcesList(studentResourcesList, false);
     renderStudentReview();
+    renderStudentQuizCard();
+  }
+
+  function quizTypeLabel(t) {
+    if (t === "multiple") return "Multiple Choice (Select all)";
+    if (t === "truefalse") return "True / False";
+    return "Single Correct";
+  }
+
+  function renderStudentQuizCard() {
+    const qz = state.quiz;
+    if (!qz || !qz.launched) {
+      studentQuizCard.classList.add("hidden");
+      return;
+    }
+    studentQuizCard.classList.remove("hidden");
+    if (state.quizLastId !== qz.id) {
+      state.quizLastId = qz.id;
+      state.quizAnswers = {};
+    }
+
+    stuQuizMeta.textContent = `${String(qz.difficulty || "medium").toUpperCase()} · ${qz.questionCount} Questions`;
+    stuQuizTitle.textContent = qz.title || "Class Quiz";
+
+    const sub = qz.mySubmission;
+    if (sub) {
+      stuQuizBadge.innerHTML = `<span class="count-pill count-mint">Score: ${sub.score}/${sub.total}</span>`;
+      btnSubmitQuiz.classList.add("hidden");
+    } else {
+      stuQuizBadge.innerHTML = `<span class="count-pill count-lav">Live Now</span>`;
+      btnSubmitQuiz.classList.remove("hidden");
+    }
+
+    stuQuizBody.innerHTML = (qz.questions || []).map((q, qi) => {
+      const picked = sub ? (sub.answers?.[q.id] || []) : (state.quizAnswers[q.id] || []);
+      const correctSet = Array.isArray(q.correctIndices) ? q.correctIndices : [];
+      const optsHtml = (q.options || []).map((opt, oi) => {
+        const isPicked = picked.includes(oi);
+        const isCorrect = correctSet.includes(oi);
+        let cls = "";
+        if (sub) {
+          if (isCorrect) cls = "correct";
+          else if (isPicked && !isCorrect) cls = "wrong";
+        } else if (isPicked) {
+          cls = "selected";
+        }
+        return `
+          <button type="button" class="quiz-opt-btn ${cls}" data-quiz-q="${esc(q.id)}" data-quiz-opt="${oi}" data-quiz-type="${esc(q.type)}" ${sub ? "disabled" : ""}>
+            <span>${q.type === "multiple" ? (isPicked ? "☑" : "☐") : (isPicked ? "●" : "○")}</span>
+            <span>${esc(opt)}</span>
+          </button>
+        `;
+      }).join("");
+
+      return `
+        <div class="quiz-q-card">
+          <div class="quiz-q-head">
+            <span class="muted">Question ${qi + 1}</span>
+            <span class="quiz-type-badge">${quizTypeLabel(q.type)}</span>
+          </div>
+          <div class="quiz-q-prompt">${esc(q.prompt)}</div>
+          <div class="quiz-opts-grid">${optsHtml}</div>
+          ${sub && q.explanation ? `<div class="quiz-q-explain">${esc(q.explanation)}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    if (!sub) {
+      stuQuizBody.querySelectorAll("[data-quiz-q]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const qId = btn.dataset.quizQ;
+          const optIdx = Number(btn.dataset.quizOpt);
+          const qType = btn.dataset.quizType;
+          const prev = Array.isArray(state.quizAnswers[qId]) ? [...state.quizAnswers[qId]] : [];
+          if (qType === "multiple") {
+            const idx = prev.indexOf(optIdx);
+            if (idx >= 0) prev.splice(idx, 1);
+            else prev.push(optIdx);
+            state.quizAnswers[qId] = prev.sort((a, b) => a - b);
+          } else {
+            state.quizAnswers[qId] = [optIdx];
+          }
+          stuQuizError.classList.add("hidden");
+          renderStudentQuizCard();
+        });
+      });
+    }
   }
 
   function renderStudentReview() {
@@ -626,6 +745,58 @@
     }
 
     renderFacultyReviewPanel();
+    renderFacultyQuizPanel();
+  }
+
+  function renderFacultyQuizPanel() {
+    const qz = state.quiz;
+    if (!qz) {
+      facQuizBadge.textContent = "Ready";
+      facQuizWorkspace.classList.add("hidden");
+      return;
+    }
+    facQuizWorkspace.classList.remove("hidden");
+    facQuizBadge.textContent = qz.launched ? `Live · ${qz.totalSubmissions}/${qz.questions.length} Qs` : "Draft Preview";
+    facQuizTitle.textContent = qz.title;
+    facQuizMeta.textContent = `${String(qz.difficulty).toUpperCase()} · ${qz.questionCount} questions · ${qz.questionModel} · ${qz.generator} (${qz.sourceLabel})`;
+    btnLaunchQuiz.textContent = qz.launched ? "Pause Quiz" : "Launch to Class";
+    btnLaunchQuiz.classList.toggle("active", qz.launched);
+
+    facQuizPreview.innerHTML = (qz.questions || []).map((q, qi) => {
+      const correctSet = Array.isArray(q.correctIndices) ? q.correctIndices : [];
+      const optsHtml = (q.options || []).map((opt, oi) => `
+        <div class="quiz-opt-btn ${correctSet.includes(oi) ? "correct" : ""}">
+          <span>${correctSet.includes(oi) ? "✓" : "•"}</span>
+          <span>${esc(opt)}</span>
+        </div>
+      `).join("");
+
+      return `
+        <div class="quiz-q-card">
+          <div class="quiz-q-head">
+            <span class="muted">Q${qi + 1}</span>
+            <span class="quiz-type-badge">${quizTypeLabel(q.type)}</span>
+          </div>
+          <div class="quiz-q-prompt">${esc(q.prompt)}</div>
+          <div class="quiz-opts-grid">${optsHtml}</div>
+          ${q.explanation ? `<div class="quiz-q-explain">${esc(q.explanation)}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    const results = qz.results || [];
+    if (results.length > 0) {
+      facQuizResults.classList.remove("hidden");
+      facQuizResults.innerHTML = `
+        <strong>Live Submissions (${qz.totalSubmissions}) · Avg Score: ${qz.avgScore}/${qz.questionCount}</strong>
+        <div class="quiz-results-list">
+          ${results.map((r) => `<span class="quiz-score-pill mono">${esc(r.rollNo)}: ${r.score}/${r.total}</span>`).join("")}
+        </div>
+      `;
+    } else {
+      facQuizResults.classList.add("hidden");
+      facQuizResults.innerHTML = "";
+    }
   }
 
   function renderFacultyReviewPanel() {
@@ -854,6 +1025,7 @@
       state.items = snap.items || [];
       state.resources = snap.resources || [];
       state.review = snap.review || null;
+      state.quiz = snap.quiz || null;
       renderWorkspace();
     });
 
@@ -870,6 +1042,7 @@
         state.items = data.snapshot.items || [];
         state.resources = data.snapshot.resources || [];
         state.review = data.snapshot.review || null;
+        state.quiz = data.snapshot.quiz || null;
       }
       if (data.item && data.item.type === "mistake") {
         playAlertChime();
@@ -1044,6 +1217,7 @@
       facMistakesPanel.classList.toggle("mobile-hide", target !== "mistakes");
       facDoubtsPanel.classList.toggle("mobile-hide", target !== "doubts");
       facSharePanel.classList.toggle("mobile-hide", target !== "share");
+      facQuizPanel.classList.toggle("mobile-hide", target !== "quiz");
     });
   });
 
@@ -1213,6 +1387,8 @@
     state.items = [];
     state.resources = [];
     state.review = null;
+    state.quiz = null;
+    state.quizAnswers = {};
     state.selectedRating = 0;
     state.selectedReviewTags.clear();
     state.students = [];
@@ -1364,6 +1540,151 @@
     }
   });
 
+  // Faculty AI Quiz Generator Events
+  function setQuizPdfFile(file) {
+    if (!file) {
+      state.quizFile = null;
+      quizPdfLabel.textContent = "Drop lecture PDF here or click to browse (max 5MB)";
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+      quizGenStatus.textContent = "Please choose a PDF file.";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      quizGenStatus.textContent = "PDF must be 5 MB or smaller.";
+      return;
+    }
+    quizGenStatus.textContent = "";
+    state.quizFile = file;
+    quizPdfLabel.textContent = `${file.name} (${formatBytes(file.size)})`;
+  }
+
+  quizPdfInput.addEventListener("change", () => {
+    setQuizPdfFile(quizPdfInput.files[0] || null);
+  });
+
+  quizDropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    quizDropzone.classList.add("dragover");
+  });
+
+  quizDropzone.addEventListener("dragleave", () => {
+    quizDropzone.classList.remove("dragover");
+  });
+
+  quizDropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    quizDropzone.classList.remove("dragover");
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) setQuizPdfFile(dropped);
+  });
+
+  quizGenForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    quizGenStatus.textContent = "";
+    const file = state.quizFile || quizPdfInput.files[0] || null;
+    const topicText = quizTopicText.value.trim();
+
+    if (!file && topicText.length < 25) {
+      quizGenStatus.textContent = "Drop a PDF or paste brief lecture notes (25+ chars) first.";
+      return;
+    }
+
+    btnGenerateQuiz.disabled = true;
+    btnGenerateQuiz.textContent = "Analyzing...";
+    try {
+      let dataBase64 = "";
+      let fileName = "";
+      if (file) {
+        dataBase64 = await readFileAsBase64(file);
+        fileName = file.name;
+      }
+      const res = await apiPost("/api/quiz/generate", {
+        roomCode: state.roomCode,
+        facultyToken: state.facultyToken,
+        title: quizTitleInput.value.trim(),
+        topicText,
+        fileName,
+        dataBase64,
+        difficulty: quizDifficulty.value,
+        count: Number(quizCount.value),
+        questionModel: quizModel.value,
+        autoLaunch: false
+      });
+      state.quiz = res.quiz;
+      renderFacultyQuizPanel();
+      showToast("Quiz ready — preview & click Launch to Class");
+    } catch (err) {
+      quizGenStatus.textContent = err.message;
+    } finally {
+      btnGenerateQuiz.disabled = false;
+      btnGenerateQuiz.textContent = "Generate Quiz";
+    }
+  });
+
+  btnLaunchQuiz.addEventListener("click", async () => {
+    if (!state.quiz) return;
+    btnLaunchQuiz.disabled = true;
+    try {
+      const nextLaunch = !state.quiz.launched;
+      const res = await apiPost("/api/quiz/launch", {
+        roomCode: state.roomCode,
+        facultyToken: state.facultyToken,
+        launched: nextLaunch
+      });
+      state.quiz = res.quiz;
+      renderFacultyQuizPanel();
+      showToast(nextLaunch ? "Quiz is live for all students!" : "Quiz paused");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btnLaunchQuiz.disabled = false;
+    }
+  });
+
+  btnCloseQuiz.addEventListener("click", async () => {
+    try {
+      await apiPost("/api/quiz/close", {
+        roomCode: state.roomCode,
+        facultyToken: state.facultyToken
+      });
+      state.quiz = null;
+      renderFacultyQuizPanel();
+      showToast("Quiz cleared");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  btnSubmitQuiz.addEventListener("click", async () => {
+    const qz = state.quiz;
+    if (!qz) return;
+    const unanswered = (qz.questions || []).filter((q) => !state.quizAnswers[q.id] || state.quizAnswers[q.id].length === 0);
+    if (unanswered.length > 0) {
+      stuQuizError.textContent = `Please answer all questions (${unanswered.length} remaining).`;
+      stuQuizError.classList.remove("hidden");
+      return;
+    }
+    btnSubmitQuiz.disabled = true;
+    stuQuizError.classList.add("hidden");
+    try {
+      const res = await apiPost("/api/quiz/submit", {
+        roomCode: state.roomCode,
+        rollNo: state.rollNo,
+        answers: state.quizAnswers
+      });
+      state.quiz = res.quiz;
+      renderStudentQuizCard();
+      showToast(`Quiz submitted! Score: ${res.quiz.mySubmission.score}/${res.quiz.mySubmission.total}`);
+    } catch (err) {
+      stuQuizError.textContent = err.message;
+      stuQuizError.classList.remove("hidden");
+    } finally {
+      btnSubmitQuiz.disabled = false;
+    }
+  });
+
   // Faculty Controls
   btnSoundToggle.addEventListener("click", () => {
     state.soundOn = !state.soundOn;
@@ -1386,7 +1707,7 @@
       await navigator.clipboard.writeText(state.primaryUrl);
       showToast("Join link copied");
     } catch (_) {
-      openQrModal();
+      showToast("Copy the link manually from the box above");
     }
   });
 

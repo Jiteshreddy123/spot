@@ -238,6 +238,22 @@
         </form>
       </section>
 
+      <!-- Live AI Quiz Card (shown to students when faculty launches a quiz) -->
+      <section class="surface-card quiz-live-card hidden" id="student-quiz-card">
+        <div class="review-head">
+          <div>
+            <span class="role-kicker" id="stu-quiz-meta">Live Class Quiz</span>
+            <h2 id="stu-quiz-title">Quick Check</h2>
+          </div>
+          <div id="stu-quiz-badge"></div>
+        </div>
+        <div id="stu-quiz-body" class="quiz-questions-list"></div>
+        <div class="quiz-submit-row">
+          <p class="error-text hidden" id="stu-quiz-error"></p>
+          <button type="button" class="btn btn-mint hidden" id="btn-submit-quiz">Submit Quiz</button>
+        </div>
+      </section>
+
       <div class="mobile-tabs" id="student-mobile-tabs" role="tablist">
         <button type="button" class="mobile-tab active" data-stu-tab="compose">Write</button>
         <button type="button" class="mobile-tab" data-stu-tab="doubts">Doubts &amp; Files <span class="tab-count" id="tab-doubts-count">0</span></button>
@@ -352,7 +368,6 @@
         </div>
 
         <div class="faculty-controls">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-copy-link">Copy Link</button>
           <button type="button" class="btn btn-soft btn-sm active" id="btn-sound-toggle">Chime On</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-clear-resolved">Clear Fixed</button>
           <button type="button" class="btn btn-mint btn-sm" id="btn-review-toggle">End &amp; Review</button>
@@ -389,10 +404,11 @@
         <button type="button" class="btn btn-mint" id="btn-quick-rectify">Mark Rectified</button>
       </div>
 
-      <div class="mobile-tabs three" id="faculty-mobile-tabs" role="tablist">
+      <div class="mobile-tabs four" id="faculty-mobile-tabs" role="tablist">
         <button type="button" class="mobile-tab active" data-fac-tab="mistakes">Mistakes <span class="tab-count" id="tab-mistakes-count">0</span></button>
         <button type="button" class="mobile-tab" data-fac-tab="doubts">Doubts <span class="tab-count" id="tab-fac-doubts-count">0</span></button>
         <button type="button" class="mobile-tab" data-fac-tab="share">Share</button>
+        <button type="button" class="mobile-tab" data-fac-tab="quiz">AI Quiz</button>
       </div>
 
       <div class="faculty-columns">
@@ -451,6 +467,81 @@
         </form>
 
         <div id="fac-resources-list" class="feed-list" style="margin-top: 14px;"></div>
+      </section>
+
+      <!-- Faculty AI Quiz Generator Panel -->
+      <section class="surface-card quiz-panel mobile-hide" id="fac-quiz-panel">
+        <div class="col-head">
+          <div class="col-title">
+            <span class="col-dot lav-dot"></span>
+            <h2>AI Quiz Generator (from PDF / Notes)</h2>
+          </div>
+          <span class="count-pill count-lav" id="fac-quiz-badge">Draft</span>
+        </div>
+
+        <form id="quiz-gen-form" class="quiz-gen-form">
+          <label class="pdf-dropzone" id="quiz-dropzone">
+            <input type="file" id="quiz-pdf-input" accept=".pdf,application/pdf" />
+            <div class="pdf-drop-title" id="quiz-pdf-label">Drop lecture PDF here or click to browse (max 5MB)</div>
+            <div class="pdf-drop-sub muted">AI analyzes the PDF and generates instant questions for your class</div>
+          </label>
+
+          <div class="quiz-config-grid">
+            <label class="field-group">
+              <span>Quiz Title</span>
+              <input type="text" id="quiz-title-input" maxlength="80" placeholder="Auto from PDF or enter title" />
+            </label>
+            <label class="field-group">
+              <span>Toughness</span>
+              <select id="quiz-difficulty">
+                <option value="easy">Easy (Recall)</option>
+                <option value="medium" selected>Medium (Conceptual)</option>
+                <option value="hard">Hard (Edge Cases)</option>
+              </select>
+            </label>
+            <label class="field-group">
+              <span>Questions</span>
+              <select id="quiz-count">
+                <option value="3">3 Questions</option>
+                <option value="5" selected>5 Questions</option>
+                <option value="10">10 Questions</option>
+                <option value="15">15 Questions</option>
+              </select>
+            </label>
+            <label class="field-group">
+              <span>Question Model</span>
+              <select id="quiz-model">
+                <option value="single" selected>Single Correct (MCQ)</option>
+                <option value="multiple">Multiple Choice (Multi-Select)</option>
+                <option value="truefalse">True / False</option>
+                <option value="mixed">Mixed (Popular Quiz Style)</option>
+              </select>
+            </label>
+          </div>
+
+          <textarea id="quiz-topic-text" rows="2" maxlength="6000" placeholder="Optional: paste lecture notes or key points (used alone if no PDF is dropped, or combined with the PDF)..."></textarea>
+
+          <div class="resource-submit-row">
+            <span class="muted" id="quiz-gen-status"></span>
+            <button type="submit" class="btn btn-lav" id="btn-generate-quiz">Generate Quiz</button>
+          </div>
+        </form>
+
+        <div id="fac-quiz-workspace" class="quiz-workspace hidden">
+          <div class="quiz-workspace-bar">
+            <div>
+              <strong id="fac-quiz-title">-</strong>
+              <div class="muted" id="fac-quiz-meta"></div>
+            </div>
+            <div class="quiz-workspace-actions">
+              <button type="button" class="btn btn-mint btn-sm" id="btn-launch-quiz">Launch to Class</button>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-close-quiz">Clear Quiz</button>
+            </div>
+          </div>
+
+          <div id="fac-quiz-preview" class="quiz-questions-list"></div>
+          <div id="fac-quiz-results" class="quiz-results-box hidden"></div>
+        </div>
       </section>
 
       <div class="blocked-bar hidden" id="blocked-bar">
@@ -638,9 +729,15 @@
       </div>
       <p class="muted">Students can scan this QR code or open the link below in any browser:</p>
       <div class="qr-frame" id="qr-container"></div>
-      <div class="url-box mono" id="qr-url-text">Loading...</div>
       <div class="qr-meta">
         <span>Room <strong class="mono" id="qr-room-code">----</strong></span>
+      </div>
+      <div class="qr-link-block">
+        <div class="qr-link-head">
+          <span class="qr-link-label">Link</span>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-copy-link">Copy Link</button>
+        </div>
+        <div class="url-box mono" id="qr-url-text">Loading...</div>
       </div>
     </div>
   </div>

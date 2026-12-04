@@ -3,9 +3,11 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
+const zlib = require("zlib");
 
 const PORT = Number(process.env.PORT) || 3000;
 const ENV_FACULTY_CODE = (process.env.FACULTY_CODE || "").trim();
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = path.join(__dirname, "data");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
@@ -143,6 +145,7 @@ function createRoomState(code, pin, className, facultyName) {
     pausedDoubts: false,
     reviewOpen: false,
     reviews: new Map(), // rollNo -> { rating, tags, comment, createdAt }
+    quiz: null, // { id, title, difficulty, questionModel, generator, sourceLabel, launched, createdAt, questions, submissions }
     items: [], // { id, type, text, rollNo, clientId, status, createdAt, votes: Set<string> }
     resources: [], // { id, title, noteText, fileName, fileSize, storedName, createdAt }
     clients: new Map(), // res -> { clientId, isFaculty }
@@ -267,6 +270,412 @@ function buildReviewSummary(room, rollNo, isFaculty) {
   };
 }
 
+function buildQuizForSnapshot(room, rollNo, isFaculty) {
+  const quiz = room.quiz;
+  if (!quiz) return null;
+  if (!isFaculty && !quiz.launched) return null;
+
+  const submission = rollNo ? quiz.submissions.get(rollNo) || null : null;
+  const revealAnswers = isFaculty || Boolean(submission);
+  const submissionsList = Array.from(quiz.submissions.values());
+  const totalSubmissions = submissionsList.length;
+  const totalQuestions = quiz.questions.length;
+  const avgScore =
+    totalSubmissions > 0
+      ? Number((submissionsList.reduce((acc, s) => acc + s.score, 0) / totalSubmissions).toFixed(1))
+      : 0;
+
+  return {
+    id: quiz.id,
+    title: quiz.title,
+    difficulty: quiz.difficulty,
+    questionModel: quiz.questionModel,
+    generator: quiz.generator,
+    sourceLabel: quiz.sourceLabel,
+    launched: quiz.launched,
+    createdAt: quiz.createdAt,
+    questionCount: totalQuestions,
+    questions: quiz.questions.map((q) => ({
+      id: q.id,
+      prompt: q.prompt,
+      type: q.type,
+      options: q.options,
+      correctIndices: revealAnswers ? q.correctIndices : undefined,
+      explanation: revealAnswers ? q.explanation : undefined
+    })),
+    mySubmission: submission,
+    totalSubmissions,
+    avgScore,
+    results: isFaculty
+      ? submissionsList
+          .slice()
+          .sort((a, b) => b.score - a.score || a.submittedAt - b.submittedAt)
+          .map((s) => ({
+            rollNo: s.rollNo,
+            score: s.score,
+            total: s.total,
+            submittedAt: s.submittedAt
+          }))
+      : undefined
+  };
+}
+
+function decodePdfLiteralString(raw) {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch !== "\\") {
+      out += ch;
+      continue;
+    }
+    const next = raw[++i];
+    if (next === undefined) break;
+    if (next === "n") out += "\n";
+    else if (next === "r") out += " ";
+    else if (next === "t") out += " ";
+    else if (next === "b" || next === "f") out += " ";
+    else if (next === "(" || next === ")" || next === "\\") out += next;
+    else if (next === "\r" || next === "\n") {
+      if (next === "\r" && raw[i + 1] === "\n") i++;
+    } else if (next >= "0" && next <= "7") {
+      let oct = next;
+      if (raw[i + 1] >= "0" && raw[i + 1] <= "7") oct += raw[++i];
+      if (raw[i + 1] >= "0" && raw[i + 1] <= "7") oct += raw[++i];
+      const code = parseInt(oct, 8);
+      if (code >= 32 && code <= 126) out += String.fromCharCode(code);
+    } else {
+      out += next;
+    }
+  }
+  return out;
+}
+
+function extractTextTokensFromPdfChunk(chunk) {
+  const pieces = [];
+  let inParens = false;
+  let escaped = false;
+  let current = "";
+  for (let i = 0; i < chunk.length; i++) {
+    const ch = chunk[i];
+    if (!inParens) {
+      if (ch === "(") {
+        inParens = true;
+        current = "";
+        escaped = false;
+      }
+      continue;
+    }
+    if (escaped) {
+      current += "\\" + ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === ")") {
+      inParens = false;
+      const decoded = decodePdfLiteralString(current).replace(/[^\x20-\x7E\n]/g, " ");
+      if (decoded.trim()) pieces.push(decoded);
+      continue;
+    }
+    current += ch;
+  }
+  return pieces.join(" ");
+}
+
+function extractTextFromPdfBuffer(pdfBuf) {
+  const latin = pdfBuf.toString("latin1");
+  const collected = [];
+  let searchPos = 0;
+
+  while (searchPos < latin.length) {
+    const streamIdx = latin.indexOf("stream", searchPos);
+    if (streamIdx === -1) break;
+    let dataStart = streamIdx + 6;
+    if (latin[dataStart] === "\r" && latin[dataStart + 1] === "\n") dataStart += 2;
+    else if (latin[dataStart] === "\n" || latin[dataStart] === "\r") dataStart += 1;
+    else {
+      searchPos = streamIdx + 6;
+      continue;
+    }
+
+    const endIdx = latin.indexOf("endstream", dataStart);
+    if (endIdx === -1) break;
+    searchPos = endIdx + 9;
+
+    const rawSlice = pdfBuf.subarray(dataStart, endIdx);
+    let contentText = "";
+    try {
+      contentText = zlib.inflateSync(rawSlice).toString("latin1");
+    } catch (_) {
+      contentText = rawSlice.toString("latin1");
+    }
+
+    if (contentText.includes("(") && (contentText.includes("Tj") || contentText.includes("TJ") || contentText.includes("BT"))) {
+      const extracted = extractTextTokensFromPdfChunk(contentText);
+      if (extracted) collected.push(extracted);
+    }
+  }
+
+  // Fallback scan directly on uncompressed PDF text objects if stream matching found little
+  if (collected.join(" ").trim().length < 60) {
+    const direct = extractTextTokensFromPdfChunk(latin);
+    if (direct.trim().length > collected.join(" ").trim().length) {
+      collected.push(direct);
+    }
+  }
+
+  return collected
+    .join("\n")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 18000);
+}
+
+function normalizeQuizQuestions(rawList, requestedModel, count) {
+  const allowedModels = ["single", "multiple", "truefalse"];
+  const normalized = [];
+
+  for (let i = 0; i < (Array.isArray(rawList) ? rawList.length : 0); i++) {
+    if (normalized.length >= count) break;
+    const item = rawList[i];
+    if (!item || typeof item !== "object") continue;
+
+    let qType = String(item.type || "").toLowerCase().trim();
+    if (!allowedModels.includes(qType)) {
+      qType = requestedModel === "mixed" ? allowedModels[i % allowedModels.length] : requestedModel;
+    }
+    if (requestedModel !== "mixed") qType = requestedModel;
+
+    const prompt = String(item.prompt || item.question || "").trim().slice(0, 320);
+    if (!prompt) continue;
+
+    let options = Array.isArray(item.options)
+      ? item.options.map((o) => String(o || "").trim().slice(0, 180)).filter(Boolean)
+      : [];
+
+    if (qType === "truefalse") {
+      options = ["True", "False"];
+    } else if (options.length < 3) {
+      continue;
+    } else {
+      options = options.slice(0, 5);
+    }
+
+    let correctIndices = Array.isArray(item.correctIndices)
+      ? item.correctIndices.map(Number).filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < options.length)
+      : [];
+    correctIndices = Array.from(new Set(correctIndices)).sort((a, b) => a - b);
+
+    if (qType === "single" || qType === "truefalse") {
+      correctIndices = correctIndices.length > 0 ? [correctIndices[0]] : [0];
+    } else if (qType === "multiple") {
+      if (correctIndices.length < 2 && options.length >= 2) {
+        correctIndices = correctIndices.length === 1 ? [correctIndices[0], (correctIndices[0] + 1) % options.length].sort((a, b) => a - b) : [0, 1];
+      }
+    }
+
+    const explanation = String(item.explanation || "").trim().slice(0, 260) || "Review the highlighted concept from the lecture material.";
+
+    normalized.push({
+      id: `q_${crypto.randomUUID().slice(0, 8)}`,
+      prompt,
+      type: qType,
+      options,
+      correctIndices,
+      explanation
+    });
+  }
+
+  return normalized;
+}
+
+async function generateQuizWithGemini({ pdfBase64, extractedText, title, difficulty, count, questionModel }) {
+  const modelInstructions = {
+    single: "All questions MUST have type 'single' with 4 options and exactly 1 index in correctIndices.",
+    multiple: "All questions MUST have type 'multiple' with 4 options and at least 2 indices in correctIndices (multi-select).",
+    truefalse: "All questions MUST have type 'truefalse' with options ['True', 'False'] and 1 index in correctIndices (0 for True, 1 for False).",
+    mixed: "Mix question types across 'single' (4 options, 1 correct), 'multiple' (4 options, 2-3 correct), and 'truefalse' (['True', 'False'], 1 correct)."
+  }[questionModel];
+
+  const difficultyGuide = {
+    easy: "Easy difficulty: clear core definitions, direct recall, and foundational checks.",
+    medium: "Medium difficulty: conceptual understanding, comparing mechanisms, and applied classroom examples.",
+    hard: "Hard difficulty: tricky edge cases, multi-step reasoning, subtle distinctions, and deep synthesis."
+  }[difficulty];
+
+  const promptText = [
+    `You are an expert university teaching assistant creating an in-class quiz titled "${title}".`,
+    `Create EXACTLY ${count} questions from the provided lecture material.`,
+    difficultyGuide,
+    modelInstructions,
+    "Return valid JSON only matching this schema:",
+    `{"title":"string","questions":[{"prompt":"string","type":"single|multiple|truefalse","options":["string"],"correctIndices":[0],"explanation":"short 1-sentence explanation"}]}`,
+    extractedText ? `\nExtracted text context:\n${extractedText.slice(0, 14000)}` : ""
+  ].join("\n");
+
+  const parts = [];
+  if (pdfBase64 && pdfBase64.length <= 6000000) {
+    parts.push({
+      inline_data: {
+        mime_type: "application/pdf",
+        data: pdfBase64
+      }
+    });
+  }
+  parts.push({ text: promptText });
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  const resp = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0.4,
+        responseMimeType: "application/json"
+      }
+    })
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    throw new Error(`Gemini API returned ${resp.status}: ${errText.slice(0, 140)}`);
+  }
+
+  const data = await resp.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+  const parsed = JSON.parse(cleaned);
+  const questions = normalizeQuizQuestions(parsed.questions, questionModel, count);
+  if (!questions.length) {
+    throw new Error("Gemini returned no valid quiz questions.");
+  }
+  return {
+    title: String(parsed.title || title).trim().slice(0, 80) || title,
+    questions
+  };
+}
+
+const QUIZ_STOPWORDS = new Set([
+  "which", "their", "there", "these", "those", "about", "where", "while", "using", "between",
+  "through", "because", "should", "would", "could", "being", "after", "before", "other",
+  "first", "second", "third", "every", "under", "above", "below", "within", "without"
+]);
+
+function extractKeyTerms(text) {
+  const counts = new Map();
+  const words = text.match(/[A-Za-z][A-Za-z0-9_-]{4,}/g) || [];
+  for (const raw of words) {
+    const low = raw.toLowerCase();
+    if (QUIZ_STOPWORDS.has(low)) continue;
+    counts.set(raw, (counts.get(raw) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([word]) => word)
+    .slice(0, 40);
+}
+
+function generateQuizFallback({ extractedText, title, difficulty, count, questionModel }) {
+  const rawText = String(extractedText || "").replace(/\s+/g, " ").trim();
+  const sentences = rawText
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 28 && s.length <= 240 && /[a-zA-Z]{3,}/.test(s));
+
+  const keyTerms = extractKeyTerms(rawText);
+  if (sentences.length === 0 && keyTerms.length < 3) {
+    throw new Error("Could not extract readable text from this PDF. Paste topic notes or set GEMINI_API_KEY for scanned PDFs.");
+  }
+
+  const poolSentences = sentences.length ? sentences : [`${title} relies on ${keyTerms.slice(0, 4).join(", ")}.`];
+  const fallbackDistractors = [
+    "Unrelated hardware interrupt scheduling",
+    "Manual static lookup outside this topic",
+    "Deprecated legacy formatting rule",
+    "Random unindexed buffer overflow",
+    "External network DNS caching only"
+  ];
+
+  const typesOrder = ["single", "multiple", "truefalse"];
+  const rawQuestions = [];
+
+  for (let i = 0; i < count; i++) {
+    const qType = questionModel === "mixed" ? typesOrder[i % typesOrder.length] : questionModel;
+    const sent = poolSentences[i % poolSentences.length];
+    const sentTerms = extractKeyTerms(sent);
+    const focusTerm = sentTerms[0] || keyTerms[i % Math.max(1, keyTerms.length)] || title;
+    const otherTerms = keyTerms.filter((t) => t.toLowerCase() !== focusTerm.toLowerCase());
+
+    if (qType === "truefalse") {
+      const makeFalse = i % 2 === 1 && otherTerms.length >= 1;
+      const statement = makeFalse
+        ? sent.replace(new RegExp(`\\b${focusTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), otherTerms[0])
+        : sent;
+      const prefix = difficulty === "hard" ? "Evaluate carefully — True or False: " : "True or False: ";
+      rawQuestions.push({
+        type: "truefalse",
+        prompt: `${prefix}${statement}`,
+        options: ["True", "False"],
+        correctIndices: [makeFalse && statement !== sent ? 1 : 0],
+        explanation: `Source statement: "${sent}"`
+      });
+      continue;
+    }
+
+    if (qType === "multiple") {
+      const validTerms = sentTerms.length >= 2 ? sentTerms.slice(0, 2) : [focusTerm, otherTerms[0] || "Core principle"];
+      const distractors = otherTerms.filter((t) => !validTerms.includes(t)).slice(0, 2);
+      while (distractors.length < 2) {
+        distractors.push(fallbackDistractors[(i + distractors.length) % fallbackDistractors.length]);
+      }
+      const options = [validTerms[0], distractors[0], validTerms[1], distractors[1]];
+      rawQuestions.push({
+        type: "multiple",
+        prompt:
+          difficulty === "hard"
+            ? `Select ALL concepts directly supported by this ${title} statement: "${sent.slice(0, 145)}${sent.length > 145 ? "..." : ""}"`
+            : `Which of the following terms appear together in this concept: "${sent.slice(0, 130)}${sent.length > 130 ? "..." : ""}"?`,
+        options,
+        correctIndices: [0, 2],
+        explanation: `Both ${validTerms[0]} and ${validTerms[1]} come directly from the material: "${sent}"`
+      });
+      continue;
+    }
+
+    // single correct
+    const blanked = sent.replace(new RegExp(`\\b${focusTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "_____");
+    const distractors = otherTerms.slice(0, 3);
+    while (distractors.length < 3) {
+      distractors.push(fallbackDistractors[(i + distractors.length) % fallbackDistractors.length]);
+    }
+    const correctPos = i % 4;
+    const options = [...distractors];
+    options.splice(correctPos, 0, focusTerm);
+
+    const prompt =
+      blanked !== sent
+        ? `${difficulty === "hard" ? "Analyze the context and identify" : "Complete"} the missing concept: "${blanked}"`
+        : `Which term best matches this concept from ${title}: "${sent}"?`;
+
+    rawQuestions.push({
+      type: "single",
+      prompt,
+      options,
+      correctIndices: [correctPos],
+      explanation: `${focusTerm} fits the statement: "${sent}"`
+    });
+  }
+
+  return {
+    title,
+    questions: normalizeQuizQuestions(rawQuestions, questionModel, count)
+  };
+}
+
 function visibleItemsFor(room, clientId, isFaculty) {
   if (isFaculty) return room.items;
   return room.items.filter((it) => it.type === "doubt" || (clientId && it.clientId === clientId));
@@ -284,7 +693,8 @@ function buildSnapshot(room, clientId, isFaculty, rollNo) {
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
     items: visibleItemsFor(room, clientId, isFaculty).map((it) => serializeItem(it, clientId, isFaculty)),
     resources: room.resources.map(serializeResource),
-    review: buildReviewSummary(room, rollNo, isFaculty)
+    review: buildReviewSummary(room, rollNo, isFaculty),
+    quiz: buildQuizForSnapshot(room, rollNo, isFaculty)
   };
 }
 
@@ -1270,6 +1680,237 @@ const server = http.createServer(async (req, res) => {
 
       broadcastSnapshot(room);
       json(res, 201, { ok: true, review: entry });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty AI Quiz Generator (PDF upload or lecture topic notes)
+  if (req.method === "POST" && pathname === "/api/quiz/generate") {
+    try {
+      const body = await parseJsonBody(req, MAX_UPLOAD_BODY_BYTES);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+
+      const difficulty = ["easy", "medium", "hard"].includes(String(body.difficulty || "").toLowerCase())
+        ? String(body.difficulty).toLowerCase()
+        : "medium";
+      const questionModel = ["single", "multiple", "truefalse", "mixed"].includes(String(body.questionModel || "").toLowerCase())
+        ? String(body.questionModel).toLowerCase()
+        : "single";
+      const count = Math.max(2, Math.min(20, parseInt(body.count, 10) || 5));
+
+      const rawFileName = sanitizeFileName(body.fileName || "");
+      const topicText = String(body.topicText || "").trim().slice(0, 18000);
+      const dataBase64Raw = String(body.dataBase64 || "").trim();
+      const titleInput = String(body.title || "").trim().slice(0, 80);
+
+      let pdfBase64 = "";
+      let extractedText = topicText;
+      let sourceLabel = topicText ? "Lecture notes" : "Uploaded PDF";
+
+      if (dataBase64Raw) {
+        const cleanB64 = dataBase64Raw.includes(",") ? dataBase64Raw.split(",")[1] : dataBase64Raw;
+        const pdfBuf = Buffer.from(cleanB64, "base64");
+        if (pdfBuf.length === 0) {
+          json(res, 400, { error: "Uploaded PDF file is empty." });
+          return;
+        }
+        if (pdfBuf.length > 5 * 1024 * 1024) {
+          json(res, 413, { error: "PDF file must be 5 MB or smaller." });
+          return;
+        }
+        pdfBase64 = cleanB64;
+        const pdfText = extractTextFromPdfBuffer(pdfBuf);
+        extractedText = [pdfText, topicText].filter(Boolean).join("\n\n").slice(0, 18000);
+        sourceLabel = rawFileName || "Uploaded PDF";
+      }
+
+      if (!pdfBase64 && extractedText.length < 25) {
+        json(res, 400, { error: "Drop a PDF file or enter brief lecture notes so the AI can generate questions." });
+        return;
+      }
+
+      const quizTitle =
+        titleInput ||
+        (rawFileName ? rawFileName.replace(/\.pdf$/i, "").slice(0, 60) : `${room.className} Quick Quiz`);
+
+      let generated;
+      let generator = "Local PDF Analyzer";
+
+      if (GEMINI_API_KEY) {
+        try {
+          generated = await generateQuizWithGemini({
+            pdfBase64,
+            extractedText,
+            title: quizTitle,
+            difficulty,
+            count,
+            questionModel
+          });
+          generator = "Gemini AI";
+        } catch (aiErr) {
+          if (!extractedText || extractedText.length < 25) {
+            throw new Error(`AI generation failed: ${aiErr.message}`);
+          }
+          generated = generateQuizFallback({
+            extractedText,
+            title: quizTitle,
+            difficulty,
+            count,
+            questionModel
+          });
+          generator = "Local PDF Analyzer (AI fallback)";
+        }
+      } else {
+        generated = generateQuizFallback({
+          extractedText,
+          title: quizTitle,
+          difficulty,
+          count,
+          questionModel
+        });
+      }
+
+      const autoLaunch = Boolean(body.autoLaunch);
+      room.quiz = {
+        id: crypto.randomBytes(6).toString("hex"),
+        title: generated.title || quizTitle,
+        difficulty,
+        questionModel,
+        generator,
+        sourceLabel,
+        launched: autoLaunch,
+        createdAt: Date.now(),
+        questions: generated.questions,
+        submissions: new Map()
+      };
+
+      if (autoLaunch) {
+        broadcastSnapshot(room);
+      }
+
+      json(res, 201, {
+        ok: true,
+        quiz: buildQuizForSnapshot(room, null, true)
+      });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty launches or pauses an already-generated quiz
+  if (req.method === "POST" && pathname === "/api/quiz/launch") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+      if (!room.quiz) {
+        json(res, 404, { error: "Generate a quiz first before launching." });
+        return;
+      }
+      if (body.reset) {
+        room.quiz.submissions.clear();
+      }
+      room.quiz.launched = body.launched !== false;
+      broadcastSnapshot(room);
+      json(res, 200, { ok: true, quiz: buildQuizForSnapshot(room, null, true) });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty closes/clears active quiz
+  if (req.method === "POST" && pathname === "/api/quiz/close") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+      room.quiz = null;
+      broadcastSnapshot(room);
+      json(res, 200, { ok: true });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Student submits quiz answers (1 attempt per Roll No)
+  if (req.method === "POST" && pathname === "/api/quiz/submit") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room) {
+        json(res, 404, { error: "Room not found." });
+        return;
+      }
+      if (!room.quiz || !room.quiz.launched) {
+        json(res, 409, { error: "No live quiz is open right now." });
+        return;
+      }
+      const rollNo = normalizeRollNo(body.rollNo);
+      if (!isValidRollNo(rollNo)) {
+        json(res, 400, { error: "Valid Roll No required." });
+        return;
+      }
+      if (room.blockedRolls.has(rollNo)) {
+        json(res, 403, { error: "Restricted Roll No cannot submit a quiz." });
+        return;
+      }
+      if (room.quiz.submissions.has(rollNo)) {
+        json(res, 409, { error: "You have already submitted this quiz." });
+        return;
+      }
+
+      const rawAnswers = body.answers && typeof body.answers === "object" ? body.answers : {};
+      const cleanedAnswers = {};
+      let score = 0;
+
+      for (const q of room.quiz.questions) {
+        const pickedRaw = Array.isArray(rawAnswers[q.id]) ? rawAnswers[q.id] : [];
+        const picked = Array.from(
+          new Set(
+            pickedRaw
+              .map(Number)
+              .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < q.options.length)
+          )
+        ).sort((a, b) => a - b);
+
+        cleanedAnswers[q.id] = picked;
+        if (
+          picked.length === q.correctIndices.length &&
+          picked.every((val, idx) => val === q.correctIndices[idx])
+        ) {
+          score++;
+        }
+      }
+
+      const entry = {
+        rollNo,
+        answers: cleanedAnswers,
+        score,
+        total: room.quiz.questions.length,
+        submittedAt: Date.now()
+      };
+      room.quiz.submissions.set(rollNo, entry);
+      broadcastSnapshot(room);
+
+      json(res, 201, {
+        ok: true,
+        quiz: buildQuizForSnapshot(room, rollNo, false)
+      });
     } catch (err) {
       json(res, 400, { error: err.message });
     }
