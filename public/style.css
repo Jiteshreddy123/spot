@@ -44,7 +44,12 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body {
-  background: var(--bg);
+  background-color: #f6f5fb;
+  background-image:
+    radial-gradient(rgba(83, 62, 133, 0.11) 1px, transparent 1px),
+    radial-gradient(rgba(43, 89, 148, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px, 48px 48px;
+  background-position: 0 0, 12px 12px;
   color: var(--ink);
   font-family: var(--font);
   font-size: 16px;
@@ -58,9 +63,10 @@ html, body {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(620px circle at 8% 4%, rgba(225, 236, 252, 0.72), transparent 65%),
-    radial-gradient(560px circle at 92% 6%, rgba(252, 229, 223, 0.65), transparent 60%),
-    radial-gradient(620px circle at 50% 96%, rgba(226, 244, 233, 0.55), transparent 65%);
+    radial-gradient(680px circle at 6% 4%, rgba(215, 231, 255, 0.72), transparent 64%),
+    radial-gradient(600px circle at 92% 8%, rgba(252, 224, 218, 0.68), transparent 62%),
+    radial-gradient(640px circle at 50% 96%, rgba(218, 244, 230, 0.62), transparent 65%),
+    radial-gradient(520px circle at 76% 52%, rgba(236, 226, 255, 0.45), transparent 60%);
   z-index: 0;
 }
 
@@ -2286,4 +2292,507 @@ html, body {
   font-size: 0.82rem;
   color: var(--lav-ink);
   font-weight: 600;
+}
+
+/* ==================== ARCHITECT DASHBOARD, AI ANIMATIONS & HIGHLIGHTED HEADINGS ==================== */
+@keyframes aiShimmerFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes aiSparkleSpin {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.9; }
+  50% { transform: scale(1.25) rotate(18deg); opacity: 1; }
+}
+
+@keyframes aiAuraPulse {
+  0%, 100% { box-shadow: 0 4px 18px rgba(127, 104, 200, 0.10), 0 0 0 0 rgba(127, 104, 200, 0.14); }
+  50% { box-shadow: 0 10px 26px rgba(127, 104, 200, 0.18), 0 0 0 5px rgba(127, 104, 200, 0); }
+}
+
+.hero-top-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.hero-top-row .gate-logo {
+  margin-bottom: 0;
+}
+
+.ai-icon-glow {
+  animation: gentleBob 4s ease-in-out infinite, aiAuraPulse 3.2s ease-in-out infinite;
+}
+
+.ai-pill-animated {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--lav-ink);
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--lav-border);
+  background: linear-gradient(120deg, #f3effb, #e7f2ff, #f9effa, #f3effb);
+  background-size: 240% 240%;
+  animation: aiShimmerFlow 6s ease infinite;
+  box-shadow: 0 3px 12px rgba(83, 62, 133, 0.08);
+}
+
+.ai-sparkle-orb {
+  display: inline-block;
+  color: #7c5ce6;
+  animation: aiSparkleSpin 2.6s ease-in-out infinite;
+}
+
+.hero-tagline {
+  font-size: clamp(1.65rem, 3.2vw, 2.35rem);
+  font-weight: 850;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+  margin-bottom: 10px;
+  color: var(--ink);
+}
+
+.ai-shimmer-text {
+  background: linear-gradient(110deg, #533e85 0%, #2b5994 40%, #8b47c9 70%, #533e85 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: aiShimmerFlow 5.5s ease infinite;
+}
+
+.hero-sub {
+  max-width: 660px;
+  margin: 0 auto;
+  font-size: 0.96rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.ai-card-pulse {
+  animation: aiAuraPulse 4s ease-in-out infinite;
+}
+
+/* Solutions / Features Small Colorful Bento Cards */
+.solutions-section {
+  margin-top: 38px;
+  text-align: left;
+}
+
+.solutions-head {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.solutions-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--lav-ink);
+  background: var(--lav-bg);
+  border: 1px solid var(--lav-border);
+  padding: 3px 11px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+
+.solutions-head h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.solutions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sol-card {
+  border-radius: 18px;
+  padding: 16px 16px 17px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+  animation: gateReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sol-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+
+.sol-card h3 {
+  font-size: 0.95rem;
+  font-weight: 800;
+  margin: 8px 0 5px;
+  color: var(--ink);
+}
+
+.sol-card p {
+  font-size: 0.81rem;
+  color: var(--muted);
+  line-height: 1.48;
+}
+
+.sol-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sol-badge {
+  font-size: 0.71rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+}
+
+.sol-dot { width: 8px; height: 8px; border-radius: 50%; }
+.indigo-dot { background: #4c5fd5; }
+
+.sol-peach { background: linear-gradient(155deg, #ffffff 0%, var(--peach-bg) 100%); border-color: var(--peach-border); }
+.sol-peach .sol-badge { color: var(--peach-ink); border-color: var(--peach-border); }
+
+.sol-sky { background: linear-gradient(155deg, #ffffff 0%, var(--sky-bg) 100%); border-color: var(--sky-border); }
+.sol-sky .sol-badge { color: var(--sky-ink); border-color: var(--sky-border); }
+
+.sol-lav { background: linear-gradient(155deg, #ffffff 0%, var(--lav-bg) 100%); border-color: var(--lav-border); }
+.sol-lav .sol-badge { color: var(--lav-ink); border-color: var(--lav-border); }
+
+.sol-butter { background: linear-gradient(155deg, #ffffff 0%, var(--butter-bg) 100%); border-color: var(--butter-border); }
+.sol-butter .sol-badge { color: var(--butter-ink); border-color: var(--butter-border); }
+
+.sol-mint { background: linear-gradient(155deg, #ffffff 0%, var(--mint-bg) 100%); border-color: var(--mint-border); }
+.sol-mint .sol-badge { color: var(--mint-ink); border-color: var(--mint-border); }
+
+.sol-indigo { background: linear-gradient(155deg, #ffffff 0%, #eef0fd 100%); border-color: #cbd2f7; }
+.sol-indigo .sol-badge { color: #3948a8; border-color: #cbd2f7; }
+
+/* Standout Highlighted Headings (Private Board Mistakes, Student Doubts, AI Quiz Generator) */
+.col-title-highlight {
+  padding: 6px 13px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 8px rgba(31, 34, 41, 0.04);
+}
+
+.col-title-highlight h2 {
+  font-size: 1.03rem;
+  font-weight: 820;
+  letter-spacing: -0.015em;
+}
+
+.col-title-highlight.peach {
+  background: linear-gradient(120deg, var(--peach-bg), #fff8f6);
+  border-color: var(--peach-border);
+  border-left: 4px solid #dc6d58;
+  color: var(--peach-ink);
+}
+
+.col-title-highlight.sky {
+  background: linear-gradient(120deg, var(--sky-bg), #f8fbff);
+  border-color: var(--sky-border);
+  border-left: 4px solid #4d83cc;
+  color: var(--sky-ink);
+}
+
+.col-title-highlight.lav {
+  background: linear-gradient(120deg, var(--lav-bg), #eff5ff, var(--lav-bg));
+  background-size: 200% 200%;
+  animation: aiShimmerFlow 6s ease infinite;
+  border-color: var(--lav-border);
+  border-left: 4px solid #7f68c8;
+  color: var(--lav-ink);
+}
+
+/* Faculty Manual Reply & Post-Class Answer Box */
+.fac-answer-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--mint-border);
+  background: var(--mint-bg);
+}
+
+.fac-answer-label {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mint-ink);
+  margin-bottom: 4px;
+}
+
+.fac-reply-drawer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fac-reply-drawer textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-family: var(--font);
+  font-size: 0.86rem;
+  resize: vertical;
+  background: #ffffff;
+}
+
+.fac-reply-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Quiz Studio Launcher Card & Student Arena Invite */
+.quiz-studio-launcher,
+.quiz-arena-invite-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.quiz-studio-copy {
+  flex: 1;
+  min-width: 240px;
+}
+
+.quiz-studio-copy strong {
+  display: block;
+  font-size: 1rem;
+  margin-bottom: 4px;
+}
+
+.quiz-launch-studio-btn {
+  padding: 11px 18px;
+  font-size: 0.92rem;
+}
+
+/* ==================== DEDICATED KAHOOT-STYLE /quiz ARENA PAGE ==================== */
+.kahoot-shell {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 20px 18px 54px;
+  position: relative;
+  z-index: 1;
+}
+
+.kahoot-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20px;
+}
+
+.kahoot-stage-card {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: var(--shadow-lg);
+  animation: gateReveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kahoot-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kahoot-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 1.05rem;
+  background: var(--lav-bg);
+  color: var(--lav-ink);
+  border: 1.5px solid var(--lav-border);
+}
+
+.kahoot-timer-pill.urgent {
+  background: var(--peach-bg);
+  color: var(--peach-ink);
+  border-color: var(--peach-border);
+  animation: pulse 0.8s infinite;
+}
+
+.kahoot-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+}
+
+.kahoot-progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7c5ce6, #4d83cc, #42aa71);
+  transition: width 0.25s linear;
+}
+
+.kahoot-question-banner {
+  text-align: center;
+  padding: 22px 18px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #faf8ff, #f2f6ff);
+  border: 1.5px solid var(--lav-border);
+  margin-bottom: 20px;
+}
+
+.kahoot-question-banner h2 {
+  font-size: clamp(1.2rem, 2.6vw, 1.6rem);
+  font-weight: 820;
+  letter-spacing: -0.02em;
+  line-height: 1.32;
+}
+
+.kahoot-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kahoot-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 18px;
+  border-radius: 18px;
+  border: 2px solid transparent;
+  color: #ffffff;
+  font-family: var(--font);
+  font-size: 1.02rem;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(24, 26, 32, 0.12);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s, opacity 0.18s, box-shadow 0.15s;
+}
+
+.kahoot-tile:hover:not(:disabled) {
+  transform: translateY(-3px) scale(1.01);
+  filter: brightness(1.04);
+}
+
+.kahoot-tile:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.kahoot-tile-0 { background: linear-gradient(135deg, #e23b57, #c72844); }
+.kahoot-tile-1 { background: linear-gradient(135deg, #2b6fe8, #1c54bd); }
+.kahoot-tile-2 { background: linear-gradient(135deg, #dfa21d, #bd8209); }
+.kahoot-tile-3 { background: linear-gradient(135deg, #279b5b, #1a7a45); }
+
+.kahoot-shape {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  font-size: 1.18rem;
+  flex-shrink: 0;
+}
+
+.kahoot-tile.selected {
+  box-shadow: 0 0 0 4px #1f2229, 0 10px 24px rgba(31, 34, 41, 0.24);
+  transform: translateY(-2px);
+}
+
+.kahoot-tile.dimmed {
+  opacity: 0.42;
+}
+
+.kahoot-tile.is-correct {
+  box-shadow: 0 0 0 4px #42aa71, 0 12px 26px rgba(33, 102, 65, 0.28);
+  opacity: 1 !important;
+}
+
+.kahoot-tile-count {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.kahoot-podium {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.kahoot-podium-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  font-weight: 700;
+}
+
+.kahoot-podium-row.top-1 { background: var(--butter-bg); border-color: var(--butter-border); }
+.kahoot-podium-row.top-2 { background: var(--sky-bg); border-color: var(--sky-border); }
+.kahoot-podium-row.top-3 { background: var(--peach-bg); border-color: var(--peach-border); }
+
+@media (max-width: 900px) {
+  .solutions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .solutions-grid,
+  .kahoot-tiles { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

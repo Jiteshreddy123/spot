@@ -51,19 +51,26 @@ test.after(async () => {
   else if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
 });
 
-test("Client JS scripts compile cleanly and HTML structural invariants hold", () => {
-  for (const rel of ["public/app.js", "public/qr.js"]) {
+test("Client JS scripts compile cleanly and HTML structural invariants hold", async () => {
+  for (const rel of ["public/app.js", "public/quiz.js", "public/qr.js"]) {
     new vm.Script(fs.readFileSync(path.join(spotDir, rel), "utf8"), { filename: rel });
   }
   const html = fs.readFileSync(path.join(spotDir, "public", "index.html"), "utf8");
   const facControls = html.match(/<div class="faculty-controls">[\s\S]*?<\/div>/);
   assert.ok(facControls && !facControls[0].includes("btn-copy-link"), "btn-copy-link must not sit beside Chime On");
+  assert.ok(!html.includes("fac-alert-count"), "Alerts stat beside Students must be removed");
+  assert.ok(html.includes("End Session"), "End & Review should be renamed to End Session");
 
   const qrModal = html.match(/<div class="modal-backdrop hidden" id="qr-modal">[\s\S]*?<\/body>/);
   assert.ok(qrModal && qrModal[0].includes('class="qr-link-label">Link</span>') && qrModal[0].includes('id="btn-copy-link"'));
 
   const gitignore = fs.readFileSync(path.join(spotDir, ".gitignore"), "utf8");
   assert.match(gitignore, /^\.env$/m, ".gitignore must exclude .env");
+
+  const quizRoute = await fetch(`${base}/quiz`);
+  assert.equal(quizRoute.status, 200);
+  const quizHtml = await quizRoute.text();
+  assert.ok(quizHtml.includes("Spot Quiz Arena"));
 });
 
 test("Static assets negotiate gzip compression and ETag 304 caching", async () => {
@@ -290,6 +297,46 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
       body: JSON.stringify({ roomCode, rollNo: "23CSD041", answers })
     });
     assert.equal(dup.status, 409);
+
+    // 3. Kahoot-style live per-question timed round + speed bonus + leaderboard
+    const started = await (await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "start" })
+    })).json();
+    assert.equal(started.quiz.phase, "question");
+    assert.equal(started.quiz.currentIndex, 0);
+
+    const q0 = started.quiz.questions[0];
+    const kAns = await (await origFetch(`${base}/api/quiz/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: q0.correctIndices })
+    })).json();
+    assert.ok(kAns.ok && kAns.answer.isCorrect && kAns.answer.points >= 1000);
+
+    const kDup = await origFetch(`${base}/api/quiz/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", questionId: q0.id, selectedIndices: q0.correctIndices })
+    });
+    assert.equal(kDup.status, 409);
+
+    const revealed = await (await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "reveal" })
+    })).json();
+    assert.equal(revealed.quiz.phase, "reveal");
+    assert.ok(revealed.quiz.leaderboard.some((r) => r.rollNo === "23CSD041"));
+
+    const nextQ = await (await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "next" })
+    })).json();
+    assert.equal(nextQ.quiz.currentIndex, 1);
+    assert.equal(nextQ.quiz.phase, "question");
   } finally {
     global.fetch = origFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -297,7 +344,7 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
   }
 });
 
-test("Unanswered doubts receive private Gemini AI answers after class ends", async () => {
+test("Post-class missed doubts support manual faculty reply and 1-click private Gemini AI answer", async () => {
   const prevKey = process.env.GEMINI_API_KEY;
   const origFetch = global.fetch;
 
@@ -317,13 +364,6 @@ test("Unanswered doubts receive private Gemini AI answers after class ends", asy
       body: JSON.stringify({ roomCode, clientId: "sB", rollNo: "23CSD052", type: "doubt", text: "What is primary key uniqueness?" })
     })).json();
     assert.ok(dB.item && dB.item.id);
-
-    // Faculty resolves Doubt B during class; leaves Doubt A unanswered
-    await origFetch(`${base}/api/items/${dB.item.id}/status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({ roomCode, status: "resolved" })
-    });
 
     let answeredIds = [];
     global.fetch = async (url, opts) => {
@@ -354,31 +394,42 @@ test("Unanswered doubts receive private Gemini AI answers after class ends", asy
       return origFetch(url, opts);
     };
 
+    // Faculty ends class session: doubts stay open for manual reply or AI trigger
     const endRes = await (await origFetch(`${base}/api/session/control`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
       body: JSON.stringify({ roomCode, action: "start_review" })
     })).json();
     assert.ok(endRes.ok && endRes.reviewOpen);
+    assert.equal(answeredIds.length, 0, "Should wait for faculty choice before calling Gemini");
 
-    // Poll briefly for async Gemini post-class answer completion
-    let snapA = null;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      snapA = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`);
-      const targetA = snapA.items.find((i) => i.id === dA.item.id);
-      if (targetA && targetA.aiAnswer) break;
-      await new Promise((r) => setTimeout(r, 40));
-    }
+    // Faculty manually replies to Doubt B
+    const manualReply = await (await origFetch(`${base}/api/doubts/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, itemId: dB.item.id, answerText: "Every row must have a unique non-null identifier." })
+    })).json();
+    assert.ok(manualReply.ok && manualReply.item.status === "resolved");
+    assert.ok(manualReply.item.facultyAnswer.text.includes("unique non-null"));
 
-    // Doubt B (answered by faculty) must NOT be sent to Gemini; Doubt A MUST receive a private AI answer
+    // Faculty presses AI Answer button for remaining unanswered Doubt A
+    const aiTrigger = await (await origFetch(`${base}/api/doubts/ai-answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, itemId: dA.item.id })
+    })).json();
+    assert.ok(aiTrigger.ok && aiTrigger.answeredCount === 1);
     assert.ok(answeredIds.includes(dA.item.id));
     assert.ok(!answeredIds.includes(dB.item.id));
 
+    const snapA = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`);
     const itemAForOwner = snapA.items.find((i) => i.id === dA.item.id);
     assert.ok(itemAForOwner.aiAnswer && itemAForOwner.aiAnswer.text.includes("B+ trees"));
 
-    // Verify Student B cannot see Student A's private AI answer
+    // Verify Student B sees facultyAnswer on Doubt B, and cannot see Student A's private AI answer
     const snapB = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sB&rollNo=23CSD052`);
+    const itemBForClass = snapB.items.find((i) => i.id === dB.item.id);
+    assert.ok(itemBForClass.facultyAnswer.text.includes("unique non-null"));
     const itemAForOther = snapB.items.find((i) => i.id === dA.item.id);
     assert.ok(itemAForOther, "Doubt text remains in class feed");
     assert.equal(itemAForOther.aiAnswer, undefined, "AI answer must stay strictly private to the asking student");

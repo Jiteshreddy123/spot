@@ -214,7 +214,8 @@ function serializeItem(item, clientId, isFaculty, rollNo) {
     votes: item.votes.size,
     voted: clientId ? item.votes.has(clientId) : false,
     // Strictly private to the asking student (and visible to faculty for transparency)
-    aiAnswer: item.aiAnswer && (isOwner || isFaculty) ? item.aiAnswer : undefined
+    aiAnswer: item.aiAnswer && (isOwner || isFaculty) ? item.aiAnswer : undefined,
+    facultyAnswer: item.facultyAnswer || undefined
   };
 }
 
@@ -303,7 +304,6 @@ function buildQuizForSnapshot(room, rollNo, isFaculty) {
   if (!isFaculty && !quiz.launched) return null;
 
   const submission = rollNo ? quiz.submissions.get(rollNo) || null : null;
-  const revealAnswers = isFaculty || Boolean(submission);
   const submissionsList = Array.from(quiz.submissions.values());
   const totalSubmissions = submissionsList.length;
   const totalQuestions = quiz.questions.length;
@@ -311,6 +311,22 @@ function buildQuizForSnapshot(room, rollNo, isFaculty) {
     totalSubmissions > 0
       ? Number((submissionsList.reduce((acc, s) => acc + s.score, 0) / totalSubmissions).toFixed(1))
       : 0;
+
+  const qAnswersMap = quiz.questionAnswers || new Map();
+  const currentQ = quiz.questions[quiz.currentIndex] || null;
+  const curMap = currentQ ? qAnswersMap.get(currentQ.id) || new Map() : new Map();
+  const myQuestionAnswer = rollNo && currentQ ? curMap.get(rollNo) || null : null;
+
+  const optionCounts = currentQ ? currentQ.options.map(() => 0) : [];
+  for (const ans of curMap.values()) {
+    for (const idx of ans.selectedIndices || []) {
+      if (idx >= 0 && idx < optionCounts.length) optionCounts[idx]++;
+    }
+  }
+
+  const leaderboard = Array.from((quiz.leaderboard || new Map()).values())
+    .slice()
+    .sort((a, b) => b.points - a.points || b.correctCount - a.correctCount || a.rollNo.localeCompare(b.rollNo));
 
   return {
     id: quiz.id,
@@ -320,16 +336,35 @@ function buildQuizForSnapshot(room, rollNo, isFaculty) {
     generator: quiz.generator,
     sourceLabel: quiz.sourceLabel,
     launched: quiz.launched,
+    phase: quiz.phase || (quiz.launched ? "question" : "draft"),
+    timePerQuestion: quiz.timePerQuestion || 20,
+    currentIndex: quiz.currentIndex || 0,
+    questionStartedAt: quiz.questionStartedAt || null,
+    questionEndsAt: quiz.questionEndsAt || null,
+    currentAnsweredCount: curMap.size,
+    currentOptionCounts: (isFaculty || quiz.phase === "reveal" || quiz.phase === "finished") ? optionCounts : undefined,
+    myQuestionAnswer,
+    leaderboard: (isFaculty || quiz.phase === "reveal" || quiz.phase === "finished") ? leaderboard.slice(0, 15) : undefined,
+    myRank: rollNo ? (leaderboard.findIndex((r) => r.rollNo === rollNo) + 1 || null) : null,
+    myPoints: rollNo && quiz.leaderboard?.has(rollNo) ? quiz.leaderboard.get(rollNo).points : 0,
     createdAt: quiz.createdAt,
     questionCount: totalQuestions,
-    questions: quiz.questions.map((q) => ({
-      id: q.id,
-      prompt: q.prompt,
-      type: q.type,
-      options: q.options,
-      correctIndices: revealAnswers ? q.correctIndices : undefined,
-      explanation: revealAnswers ? q.explanation : undefined
-    })),
+    questions: quiz.questions.map((q, idx) => {
+      const canSeeAnswer =
+        isFaculty ||
+        Boolean(submission) ||
+        quiz.phase === "finished" ||
+        (quiz.phase === "reveal" && idx <= quiz.currentIndex) ||
+        idx < quiz.currentIndex;
+      return {
+        id: q.id,
+        prompt: q.prompt,
+        type: q.type,
+        options: q.options,
+        correctIndices: canSeeAnswer ? q.correctIndices : undefined,
+        explanation: canSeeAnswer ? q.explanation : undefined
+      };
+    }),
     mySubmission: submission,
     totalSubmissions,
     avgScore,
@@ -516,9 +551,15 @@ function buildSnapshot(room, clientId, isFaculty, rollNo) {
   };
 }
 
-async function answerUnresolvedDoubtsWithGemini(room) {
-  const unresolved = room.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer);
-  if (unresolved.length === 0) return;
+async function answerUnresolvedDoubtsWithGemini(room, targetItemId = null) {
+  const unresolved = room.items.filter(
+    (it) =>
+      it.type === "doubt" &&
+      it.status !== "resolved" &&
+      !it.aiAnswer &&
+      (!targetItemId || it.id === targetItemId)
+  );
+  if (unresolved.length === 0) return { answeredCount: 0 };
 
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
@@ -581,12 +622,14 @@ async function answerUnresolvedDoubtsWithGemini(room) {
         ? `Gemini AI privately answered ${answeredCount} unanswered doubt${answeredCount === 1 ? "" : "s"}.`
         : "No unanswered doubts needed AI responses."
     };
+    return { answeredCount };
   } catch (err) {
     room.aiDoubtStatus = {
       state: "error",
       answeredCount: 0,
       message: `AI doubt answering failed: ${err.message}`
     };
+    throw err;
   } finally {
     room._aiDoubtsRunning = false;
     broadcastSnapshot(room, true);
@@ -694,7 +737,7 @@ function buildAdminDashboardPayload() {
 }
 
 function serveStatic(req, reqPath, res) {
-  const cleanPath = reqPath === "/" ? "/index.html" : reqPath;
+  const cleanPath = reqPath === "/" ? "/index.html" : (reqPath === "/quiz" ? "/quiz.html" : reqPath);
   const resolved = path.normalize(path.join(PUBLIC_DIR, cleanPath));
   if (!resolved.startsWith(PUBLIC_DIR)) {
     res.writeHead(403);
@@ -1545,10 +1588,16 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, { ok: true, pausedMistakes: room.pausedMistakes, pausedDoubts: room.pausedDoubts });
       } else if (action === "start_review") {
         room.reviewOpen = true;
+        const unresolvedCount = room.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer).length;
+        room.aiDoubtStatus = unresolvedCount > 0
+          ? {
+              state: "ready",
+              answeredCount: 0,
+              message: `${unresolvedCount} missed doubt(s) left — reply manually below or click Let AI Answer.`
+            }
+          : null;
         broadcastSnapshot(room, true);
-        // After class ends, privately answer any unresolved student doubts with Gemini AI
-        answerUnresolvedDoubtsWithGemini(room);
-        json(res, 200, { ok: true, reviewOpen: true });
+        json(res, 200, { ok: true, reviewOpen: true, unresolvedCount });
       } else if (action === "close_review") {
         room.reviewOpen = false;
         broadcastSnapshot(room);
@@ -1616,6 +1665,66 @@ const server = http.createServer(async (req, res) => {
 
       broadcastSnapshot(room);
       json(res, 201, { ok: true, review: entry });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty writes a manual answer for a student doubt (especially post-class missed doubts)
+  if (req.method === "POST" && pathname === "/api/doubts/answer") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+      const item = room.items.find((it) => it.id === String(body.itemId || "") && it.type === "doubt");
+      if (!item) {
+        json(res, 404, { error: "Doubt not found." });
+        return;
+      }
+      const answerText = String(body.answerText || "").trim().slice(0, 1200);
+      if (!answerText) {
+        json(res, 400, { error: "Write an answer before sending." });
+        return;
+      }
+      item.facultyAnswer = {
+        text: answerText,
+        author: room.facultyName || "Faculty",
+        answeredAt: Date.now()
+      };
+      item.status = "resolved";
+      broadcastSnapshot(room, true);
+      json(res, 200, { ok: true, item: serializeItem(item, null, true) });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty triggers Gemini AI to generate and privately send answer(s) to unresolved doubt(s)
+  if (req.method === "POST" && pathname === "/api/doubts/ai-answer") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+      const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!apiKey) {
+        json(res, 503, { error: "GEMINI_API_KEY is not configured. Add your key in .env and restart." });
+        return;
+      }
+      const itemId = body.itemId ? String(body.itemId) : null;
+      const result = await answerUnresolvedDoubtsWithGemini(room, itemId);
+      json(res, 200, {
+        ok: true,
+        answeredCount: result.answeredCount || 0,
+        status: room.aiDoubtStatus
+      });
     } catch (err) {
       json(res, 400, { error: err.message });
     }
@@ -1690,6 +1799,8 @@ const server = http.createServer(async (req, res) => {
       const generator = "Gemini AI";
 
       const autoLaunch = Boolean(body.autoLaunch);
+      const timePerQuestion = Math.max(10, Math.min(120, parseInt(body.timePerQuestion, 10) || 20));
+      const now = Date.now();
       room.quiz = {
         id: crypto.randomBytes(6).toString("hex"),
         title: generated.title || quizTitle,
@@ -1698,13 +1809,20 @@ const server = http.createServer(async (req, res) => {
         generator,
         sourceLabel,
         launched: autoLaunch,
-        createdAt: Date.now(),
+        timePerQuestion,
+        phase: autoLaunch ? "question" : "draft",
+        currentIndex: 0,
+        questionStartedAt: autoLaunch ? now : null,
+        questionEndsAt: autoLaunch ? now + timePerQuestion * 1000 : null,
+        createdAt: now,
         questions: generated.questions,
+        questionAnswers: new Map(),
+        leaderboard: new Map(),
         submissions: new Map()
       };
 
       if (autoLaunch) {
-        broadcastSnapshot(room);
+        broadcastSnapshot(room, true);
       }
 
       json(res, 201, {
@@ -1732,10 +1850,164 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.reset) {
         room.quiz.submissions.clear();
+        room.quiz.questionAnswers.clear();
+        room.quiz.leaderboard.clear();
+        room.quiz.currentIndex = 0;
       }
-      room.quiz.launched = body.launched !== false;
-      broadcastSnapshot(room);
+      const launchNow = body.launched !== false;
+      room.quiz.launched = launchNow;
+      if (launchNow) {
+        const now = Date.now();
+        room.quiz.phase = "question";
+        room.quiz.questionStartedAt = now;
+        room.quiz.questionEndsAt = now + (room.quiz.timePerQuestion || 20) * 1000;
+      } else {
+        room.quiz.phase = "draft";
+      }
+      broadcastSnapshot(room, true);
       json(res, 200, { ok: true, quiz: buildQuizForSnapshot(room, null, true) });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Faculty live Kahoot-style quiz stage controls (start | reveal | next | finish)
+  if (req.method === "POST" && pathname === "/api/quiz/control") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room || !verifyFaculty(req, room, body.facultyToken)) {
+        json(res, 403, { error: "Faculty authorization required." });
+        return;
+      }
+      if (!room.quiz) {
+        json(res, 404, { error: "No quiz exists yet." });
+        return;
+      }
+      const qz = room.quiz;
+      const action = String(body.action || "");
+      const now = Date.now();
+
+      if (action === "start") {
+        qz.launched = true;
+        qz.currentIndex = 0;
+        qz.phase = "question";
+        qz.questionStartedAt = now;
+        qz.questionEndsAt = now + (qz.timePerQuestion || 20) * 1000;
+      } else if (action === "reveal") {
+        qz.phase = "reveal";
+        qz.questionEndsAt = now;
+      } else if (action === "next") {
+        if (qz.currentIndex + 1 < qz.questions.length) {
+          qz.currentIndex += 1;
+          qz.phase = "question";
+          qz.questionStartedAt = now;
+          qz.questionEndsAt = now + (qz.timePerQuestion || 20) * 1000;
+        } else {
+          qz.phase = "finished";
+        }
+      } else if (action === "finish") {
+        qz.phase = "finished";
+      } else {
+        json(res, 400, { error: "Unknown quiz control action." });
+        return;
+      }
+
+      broadcastSnapshot(room, true);
+      json(res, 200, { ok: true, quiz: buildQuizForSnapshot(room, null, true) });
+    } catch (err) {
+      json(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Student submits single live timed Kahoot-style question answer
+  if (req.method === "POST" && pathname === "/api/quiz/answer") {
+    try {
+      const body = await parseJsonBody(req);
+      const room = getRoom(body.roomCode);
+      if (!room) {
+        json(res, 404, { error: "Room not found." });
+        return;
+      }
+      const qz = room.quiz;
+      if (!qz || !qz.launched || qz.phase !== "question") {
+        json(res, 409, { error: "Question timer is not active right now." });
+        return;
+      }
+      const rollNo = normalizeRollNo(body.rollNo);
+      if (!isValidRollNo(rollNo)) {
+        json(res, 400, { error: "Valid Roll No required." });
+        return;
+      }
+      if (room.blockedRolls.has(rollNo)) {
+        json(res, 403, { error: "Restricted Roll No cannot answer quiz." });
+        return;
+      }
+
+      const activeQ = qz.questions[qz.currentIndex];
+      if (!activeQ || String(body.questionId || "") !== activeQ.id) {
+        json(res, 409, { error: "This question is no longer active." });
+        return;
+      }
+
+      const now = Date.now();
+      if (qz.questionEndsAt && now > qz.questionEndsAt + 1500) {
+        json(res, 409, { error: "Time is up for this question!" });
+        return;
+      }
+
+      if (!qz.questionAnswers.has(activeQ.id)) {
+        qz.questionAnswers.set(activeQ.id, new Map());
+      }
+      const qMap = qz.questionAnswers.get(activeQ.id);
+      if (qMap.has(rollNo)) {
+        json(res, 409, { error: "You already locked in your answer for this question." });
+        return;
+      }
+
+      const pickedRaw = Array.isArray(body.selectedIndices) ? body.selectedIndices : [];
+      const selectedIndices = Array.from(
+        new Set(
+          pickedRaw
+            .map(Number)
+            .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < activeQ.options.length)
+        )
+      ).sort((a, b) => a - b);
+
+      if (selectedIndices.length === 0) {
+        json(res, 400, { error: "Select an answer option first." });
+        return;
+      }
+
+      const isCorrect =
+        selectedIndices.length === activeQ.correctIndices.length &&
+        selectedIndices.every((v, idx) => v === activeQ.correctIndices[idx]);
+
+      let points = 0;
+      if (isCorrect) {
+        const totalMs = (qz.timePerQuestion || 20) * 1000;
+        const remainingMs = Math.max(0, (qz.questionEndsAt || now) - now);
+        const speedBonus = Math.round(500 * Math.min(1, remainingMs / Math.max(1000, totalMs)));
+        points = 1000 + speedBonus;
+      }
+
+      const answerRecord = { rollNo, selectedIndices, isCorrect, points, answeredAt: now };
+      qMap.set(rollNo, answerRecord);
+
+      const prevBoard = qz.leaderboard.get(rollNo) || { rollNo, points: 0, correctCount: 0, answeredCount: 0 };
+      prevBoard.points += points;
+      if (isCorrect) prevBoard.correctCount += 1;
+      prevBoard.answeredCount += 1;
+      qz.leaderboard.set(rollNo, prevBoard);
+
+      broadcastSnapshot(room);
+      json(res, 201, {
+        ok: true,
+        answer: answerRecord,
+        quiz: buildQuizForSnapshot(room, rollNo, false)
+      });
     } catch (err) {
       json(res, 400, { error: err.message });
     }
