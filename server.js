@@ -440,28 +440,7 @@ async function generateQuizWithGemini({ apiKey, pdfBase64, topicText, title, dif
   }
   parts.push({ text: promptText });
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const resp = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts }],
-      generationConfig: {
-        temperature: 0.4,
-        responseMimeType: "application/json"
-      }
-    })
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => "");
-    throw new Error(`Gemini API returned ${resp.status}: ${errText.slice(0, 140)}`);
-  }
-
-  const data = await resp.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-  const parsed = JSON.parse(cleaned);
+  const parsed = await callGeminiJson({ apiKey, parts, temperature: 0.4 });
   const questions = normalizeQuizQuestions(parsed.questions, questionModel, count);
   if (!questions.length) {
     throw new Error("Gemini returned no valid quiz questions.");
@@ -470,6 +449,47 @@ async function generateQuizWithGemini({ apiKey, pdfBase64, topicText, title, dif
     title: String(parsed.title || title).trim().slice(0, 80) || title,
     questions
   };
+}
+
+async function callGeminiJson({ apiKey, parts, temperature = 0.4 }) {
+  const configured = (process.env.GEMINI_MODEL || "gemini-3.1-flash-lite").trim();
+  const candidates = configured === "gemini-3.1-flash-lite"
+    ? ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview"]
+    : [configured];
+
+  let lastStatus = 0;
+  let lastErr = "";
+
+  for (let i = 0; i < candidates.length; i++) {
+    const modelId = candidates[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature,
+          responseMimeType: "application/json"
+        }
+      })
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      return JSON.parse(cleaned);
+    }
+
+    lastStatus = resp.status;
+    lastErr = (await resp.text().catch(() => "")).slice(0, 180);
+    if (resp.status !== 404 || i === candidates.length - 1) {
+      throw new Error(`Gemini API returned ${lastStatus}: ${lastErr}`);
+    }
+  }
+
+  throw new Error(`Gemini API returned ${lastStatus}: ${lastErr}`);
 }
 
 function visibleItemsFor(room, clientId, isFaculty, rollNo) {
@@ -536,28 +556,11 @@ async function answerUnresolvedDoubtsWithGemini(room) {
       `Return valid JSON only: {"answers":[{"id":"exact_item_id","answer":"your clear explanation"}]}`
     ].filter(Boolean).join("\n");
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: promptText }] }],
-        generationConfig: {
-          temperature: 0.35,
-          responseMimeType: "application/json"
-        }
-      })
+    const parsed = await callGeminiJson({
+      apiKey,
+      parts: [{ text: promptText }],
+      temperature: 0.35
     });
-
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => "");
-      throw new Error(`Gemini API ${resp.status}: ${errText.slice(0, 120)}`);
-    }
-
-    const data = await resp.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-    const parsed = JSON.parse(cleaned);
     const list = Array.isArray(parsed.answers) ? parsed.answers : [];
 
     const byId = new Map(unresolved.map((u) => [u.id, u]));

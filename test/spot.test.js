@@ -174,6 +174,7 @@ test("Gemini-only quiz generation, answer secrecy before submission, scoring, an
     global.fetch = async (url, opts) => {
       const urlStr = String(url);
       if (urlStr.startsWith("https://generativelanguage.googleapis.com/")) {
+        assert.ok(urlStr.includes("models/gemini-3.1-flash-lite"));
         const reqBody = JSON.parse(opts.body);
         const parts = reqBody.contents[0].parts;
         if (parts.some((p) => p.inline_data && p.inline_data.mime_type === "application/pdf")) {
