@@ -2684,6 +2684,85 @@ html, body {
   color: var(--lav-ink);
 }
 
+.col-title-highlight.mint {
+  background: linear-gradient(120deg, var(--mint-bg), #f5fcf8);
+  border-color: var(--mint-border);
+  border-left: 4px solid #359962;
+  color: var(--mint-ink);
+}
+
+/* Color Shaded & Tinted-Outline Section Capsules (Student, Faculty, Admin) */
+.topbar,
+.podium-bar {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, #f3f2fb 100%);
+  border: 1.5px solid #d5d0ee;
+}
+
+.auth-card {
+  background: linear-gradient(160deg, #ffffff 0%, #f6f4fc 100%);
+  border: 1.5px solid #d7d0ef;
+}
+
+#stu-compose-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #f5f2fc 100%);
+  border: 1.5px solid #d7cdf2;
+}
+
+#student-feed-wrap .feed-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #eff6fd 100%);
+  border: 1.5px solid #c5dcf6;
+}
+
+#student-resources-wrap {
+  background: linear-gradient(160deg, #ffffff 0%, #eef9f2 100%);
+  border: 1.5px solid #bde3cc;
+}
+
+#fac-mistakes-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #fdf2ef 100%);
+  border: 1.5px solid #f2c8be;
+}
+
+#fac-doubts-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #eff6fd 100%);
+  border: 1.5px solid #c5dcf6;
+}
+
+#fac-share-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #eef9f2 100%);
+  border: 1.5px solid #bde3cc;
+}
+
+#fac-quiz-panel {
+  background: linear-gradient(160deg, #ffffff 0%, #f3effd 100%);
+  border: 1.5px solid #d5c7f4;
+}
+
+#adm-panel-classes .surface-card {
+  background: linear-gradient(160deg, #ffffff 0%, #eef9f2 100%);
+  border: 1.5px solid #bde3cc;
+}
+
+#adm-panel-faculties .surface-card {
+  background: linear-gradient(160deg, #ffffff 0%, #f4f0fd 100%);
+  border: 1.5px solid #d5c7f4;
+}
+
+#adm-panel-students .surface-card {
+  background: linear-gradient(160deg, #ffffff 0%, #eff6fd 100%);
+  border: 1.5px solid #c5dcf6;
+}
+
+#adm-panel-admins .surface-card {
+  background: linear-gradient(160deg, #ffffff 0%, #fdf7e6 100%);
+  border: 1.5px solid #ebd7a7;
+}
+
+.admin-card-item {
+  border-color: #d6d3eb;
+  background: rgba(255, 255, 255, 0.9);
+}
+
 /* Faculty Manual Reply & Post-Class Answer Box */
 .fac-answer-box {
   margin-top: 10px;
