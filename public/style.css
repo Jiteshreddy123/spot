@@ -2422,15 +2422,19 @@ html, body {
   border-radius: 16px;
 }
 
+.hero-spot-title,
+.hero-spot-gradient {
+  background: linear-gradient(120deg, #1b1f33 0%, #4b3289 55%, #1d579d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .hero-spot-title {
   font-size: clamp(2.1rem, 4.4vw, 3.1rem);
   font-weight: 900;
   letter-spacing: -0.045em;
   line-height: 1;
-  background: linear-gradient(120deg, #1b1f33 0%, #4b3289 55%, #1d579d 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 
 .hero-cta-row {
