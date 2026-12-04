@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const zlib = require("node:zlib");
 
 const spotDir = path.resolve(__dirname, "..");
 const dbPath = path.join(spotDir, "data", "db.json");
@@ -153,81 +152,146 @@ test("Empty uploads and unauthenticated upvotes are rejected", async () => {
   assert.equal(badVote.status, 400);
 });
 
-test("PDF quiz generation, answer secrecy before submission, scoring, and duplicate block", async () => {
-  const lectureStream =
-    "BT /F1 12 Tf 72 720 Td " +
-    "(Normalization eliminates transitive dependencies and reduces redundancy in relational databases.) Tj " +
-    "(Primary keys uniquely identify every tuple while foreign keys enforce referential integrity.) Tj " +
-    "(ACID transactions guarantee Atomicity, Consistency, Isolation, and Durability during concurrent queries.) Tj " +
-    "(Indexing with B-trees accelerates range searches across large ordered database tables.) Tj " +
-    "(Deadlocks happen when two transactions hold locks and wait cyclically for each other.) Tj ET";
-  const compressed = zlib.deflateSync(Buffer.from(lectureStream, "latin1"));
-  const miniPdf = Buffer.concat([
-    Buffer.from(`%PDF-1.4\n1 0 obj << /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, "latin1"),
-    compressed,
-    Buffer.from("\nendstream\nendobj\n%%EOF", "latin1")
-  ]);
-  const pdfB64 = `data:application/pdf;base64,${miniPdf.toString("base64")}`;
+test("Gemini-only quiz generation, answer secrecy before submission, scoring, and duplicate block", async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const origFetch = global.fetch;
+  delete process.env.GEMINI_API_KEY;
 
-  let lastGenerated = null;
-  for (const model of ["single", "multiple", "truefalse", "mixed"]) {
-    const gen = await (await fetch(`${base}/api/quiz/generate`, {
+  try {
+    // 1. Without GEMINI_API_KEY, quiz generation returns 503 (no offline fallback)
+    const missingKey = await origFetch(`${base}/api/quiz/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({
-        roomCode,
-        fileName: "DBMS_Notes.pdf",
-        dataBase64: pdfB64,
-        difficulty: model === "mixed" ? "hard" : "medium",
-        count: 4,
-        questionModel: model,
-        autoLaunch: false
-      })
-    })).json();
-    assert.ok(gen.ok && gen.quiz.questions.length === 4);
-    assert.equal(gen.quiz.launched, false);
-    if (model !== "mixed") {
-      assert.ok(gen.quiz.questions.every((q) => q.type === model));
-    } else {
-      assert.ok(new Set(gen.quiz.questions.map((q) => q.type)).size >= 2);
+      body: JSON.stringify({ roomCode, topicText: "Binary Trees", difficulty: "medium", count: 4, questionModel: "single" })
+    });
+    assert.equal(missingKey.status, 503);
+
+    // 2. With GEMINI_API_KEY set, intercept outbound Gemini API calls only
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    let sawPdfInline = false;
+    let sawTopicPrompt = false;
+
+    global.fetch = async (url, opts) => {
+      const urlStr = String(url);
+      if (urlStr.startsWith("https://generativelanguage.googleapis.com/")) {
+        const reqBody = JSON.parse(opts.body);
+        const parts = reqBody.contents[0].parts;
+        if (parts.some((p) => p.inline_data && p.inline_data.mime_type === "application/pdf")) {
+          sawPdfInline = true;
+        }
+        if (parts.some((p) => p.text && p.text.includes("Binary Search Trees"))) {
+          sawTopicPrompt = true;
+        }
+        const modelText = parts.find((p) => p.text)?.text || "";
+        const sampleQuestions = [
+          {
+            prompt: "Sample Question 1",
+            type: modelText.includes("type 'truefalse'") ? "truefalse" : modelText.includes("type 'multiple'") ? "multiple" : "single",
+            options: modelText.includes("type 'truefalse'") ? ["True", "False"] : ["Alpha", "Beta", "Gamma", "Delta"],
+            correctIndices: modelText.includes("type 'multiple'") ? [0, 2] : [0],
+            explanation: "Sample explanation 1."
+          },
+          {
+            prompt: "Sample Question 2",
+            type: modelText.includes("type 'truefalse'") ? "truefalse" : modelText.includes("type 'multiple'") ? "multiple" : modelText.includes("Mix question types") ? "multiple" : "single",
+            options: modelText.includes("type 'truefalse'") ? ["True", "False"] : ["One", "Two", "Three", "Four"],
+            correctIndices: (modelText.includes("type 'multiple'") || modelText.includes("Mix question types")) ? [1, 3] : [1],
+            explanation: "Sample explanation 2."
+          },
+          {
+            prompt: "Sample Question 3",
+            type: modelText.includes("type 'multiple'") ? "multiple" : modelText.includes("type 'truefalse'") || modelText.includes("Mix question types") ? "truefalse" : "single",
+            options: (modelText.includes("type 'truefalse'") || modelText.includes("Mix question types")) ? ["True", "False"] : ["Red", "Blue", "Green", "Yellow"],
+            correctIndices: modelText.includes("type 'multiple'") ? [0, 1] : [0],
+            explanation: "Sample explanation 3."
+          },
+          {
+            prompt: "Sample Question 4",
+            type: modelText.includes("type 'truefalse'") ? "truefalse" : modelText.includes("type 'multiple'") ? "multiple" : "single",
+            options: modelText.includes("type 'truefalse'") ? ["True", "False"] : ["East", "West", "North", "South"],
+            correctIndices: modelText.includes("type 'multiple'") ? [0, 3] : [2],
+            explanation: "Sample explanation 4."
+          }
+        ];
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({ title: "AI Generated Quiz", questions: sampleQuestions }) }] } }]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch(url, opts);
+    };
+
+    const pdfB64 = `data:application/pdf;base64,${Buffer.from("%PDF-1.4\n%%EOF").toString("base64")}`;
+    let lastGenerated = null;
+    for (const model of ["single", "multiple", "truefalse", "mixed"]) {
+      const gen = await (await origFetch(`${base}/api/quiz/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+        body: JSON.stringify({
+          roomCode,
+          fileName: model === "single" ? "DBMS_Notes.pdf" : "",
+          dataBase64: model === "single" ? pdfB64 : "",
+          topicText: model === "single" ? "" : "Binary Search Trees",
+          difficulty: model === "mixed" ? "hard" : "medium",
+          count: 4,
+          questionModel: model,
+          autoLaunch: false
+        })
+      })).json();
+      assert.ok(gen.ok && gen.quiz.questions.length === 4);
+      assert.equal(gen.quiz.generator, "Gemini AI");
+      assert.equal(gen.quiz.launched, false);
+      if (model !== "mixed") {
+        assert.ok(gen.quiz.questions.every((q) => q.type === model));
+      } else {
+        assert.ok(new Set(gen.quiz.questions.map((q) => q.type)).size >= 2);
+      }
+      lastGenerated = gen.quiz;
     }
-    lastGenerated = gen.quiz;
+
+    assert.ok(sawPdfInline && sawTopicPrompt);
+
+    await origFetch(`${base}/api/student/enter`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", clientId: "s1" })
+    });
+
+    const preLaunch = await readSseSnapshot(`room=${roomCode}&role=student&clientId=s1&rollNo=23CSD041`);
+    assert.equal(preLaunch.quiz, null);
+
+    const launched = await (await origFetch(`${base}/api/quiz/launch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, launched: true })
+    })).json();
+    assert.ok(launched.ok && launched.quiz.launched);
+
+    const liveSnap = await readSseSnapshot(`room=${roomCode}&role=student&clientId=s1&rollNo=23CSD041`);
+    assert.ok(liveSnap.quiz && liveSnap.quiz.questions.every((q) => q.correctIndices === undefined));
+
+    const answers = {};
+    for (const q of lastGenerated.questions) answers[q.id] = q.correctIndices;
+
+    const submitted = await (await origFetch(`${base}/api/quiz/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", answers })
+    })).json();
+    assert.equal(submitted.quiz.mySubmission.score, 4);
+    assert.ok(Array.isArray(submitted.quiz.questions[0].correctIndices));
+
+    const dup = await origFetch(`${base}/api/quiz/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD041", answers })
+    });
+    assert.equal(dup.status, 409);
+  } finally {
+    global.fetch = origFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
   }
-
-  await fetch(`${base}/api/student/enter`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ roomCode, rollNo: "23CSD041", clientId: "s1" })
-  });
-
-  const preLaunch = await readSseSnapshot(`room=${roomCode}&role=student&clientId=s1&rollNo=23CSD041`);
-  assert.equal(preLaunch.quiz, null);
-
-  const launched = await (await fetch(`${base}/api/quiz/launch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-    body: JSON.stringify({ roomCode, launched: true })
-  })).json();
-  assert.ok(launched.ok && launched.quiz.launched);
-
-  const liveSnap = await readSseSnapshot(`room=${roomCode}&role=student&clientId=s1&rollNo=23CSD041`);
-  assert.ok(liveSnap.quiz && liveSnap.quiz.questions.every((q) => q.correctIndices === undefined));
-
-  const answers = {};
-  for (const q of lastGenerated.questions) answers[q.id] = q.correctIndices;
-
-  const submitted = await (await fetch(`${base}/api/quiz/submit`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ roomCode, rollNo: "23CSD041", answers })
-  })).json();
-  assert.equal(submitted.quiz.mySubmission.score, 4);
-  assert.ok(Array.isArray(submitted.quiz.questions[0].correctIndices));
-
-  const dup = await fetch(`${base}/api/quiz/submit`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ roomCode, rollNo: "23CSD041", answers })
-  });
-  assert.equal(dup.status, 409);
 });

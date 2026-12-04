@@ -39,7 +39,7 @@
 | **Faculty Controls & Moderation** | Done | Chime toggle, per-panel `Pause` (`Mistakes` / `Doubts`), `Clear Fixed`, `New Room`, `Students` roster & instant kick/block |
 | **QR & Join Link Modal** | Done | Clickable `Room <CODE>` badge opens QR SVG, `Room <CODE>`, labeled `Link` + `Copy Link` button |
 | **Resource Sharing** | Done | Up to 5 MB attachments (`data/uploads/`) + notes/code snippets pushed live |
-| **PDF AI Quiz Generator** | Done | PDF upload / topic notes -> `Easy`/`Medium`/`Hard`, `3/5/10/15` Qs, `Single`/`Multiple`/`True-False`/`Mixed`, `GEMINI_API_KEY` + offline PDF fallback |
+| **PDF AI Quiz Generator** | Done | PDF upload / topic notes -> `Easy`/`Medium`/`Hard`, `3/5/10/15` Qs, `Single`/`Multiple`/`True-False`/`Mixed` powered by `GEMINI_API_KEY` |
 | **End-of-Class Review** | Done | 1–5 stars + quick tags + optional comment (1 per Roll No) aggregated in real time |
 | **Bandwidth Optimizations** | Done | `ETag` (`304 Not Modified`), `gzip` static compression, `50ms` SSE snapshot coalescing |
 
@@ -96,7 +96,7 @@ Self-entered Roll Nos are vulnerable to a student typing a classmate's Roll No. 
 All core API, security, PDF parsing, quiz scoring, and real-time SSE contracts are tested via Node's native test runner (`node --test test/spot.test.js`):
 - **Syntax & Static Verification**: Validates `server.js`, `public/app.js`, `public/qr.js`, and HTML structural invariants (`#btn-copy-link` inside `#qr-modal`, etc.).
 - **Security Regression Tests**: First-admin lock (`403`), weak code rejection (`400`), empty file rejection (`400`), Roll No validation on votes/posts/reviews, XSS HTML escaping checks.
-- **Quiz Engine Tests**: FlateDecode PDF buffer text extraction, generation across `single` / `multiple` / `truefalse` / `mixed` models, SSE draft invisibility, pre-submit answer key secrecy, exact score grading, and `409` duplicate submission block.
+- **Quiz Engine Tests**: Verifies `503` when `GEMINI_API_KEY` is missing, Gemini PDF (`inline_data`) and topic-based generation across `single` / `multiple` / `truefalse` / `mixed` models, SSE draft invisibility, pre-submit answer key secrecy, exact score grading, and `409` duplicate submission block.
 - **Bandwidth Tests**: Static asset `ETag` `304` negotiation and `gzip` encoding verification.
 
 ---

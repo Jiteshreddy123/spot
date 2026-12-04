@@ -1586,8 +1586,8 @@
     const file = state.quizFile || quizPdfInput.files[0] || null;
     const topicText = quizTopicText.value.trim();
 
-    if (!file && topicText.length < 25) {
-      quizGenStatus.textContent = "Drop a PDF or paste brief lecture notes (25+ chars) first.";
+    if (!file && topicText.length < 3) {
+      quizGenStatus.textContent = "Drop a PDF or enter a topic / notes first.";
       return;
     }
 
