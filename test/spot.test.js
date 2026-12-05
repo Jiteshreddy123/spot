@@ -481,6 +481,48 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     assert.ok(itemAForOther, "Doubt text remains in class feed");
     assert.equal(itemAForOther.aiAnswer, undefined, "AI answer must stay strictly private to the asking student");
 
+    // Verify student review submits once and is locked against edits
+    const firstRev = await origFetch(`${base}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD051", rating: 5, tags: ["Good Pace"], comment: "Clear class" })
+    });
+    assert.equal(firstRev.status, 201);
+
+    const secondRev = await origFetch(`${base}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD051", rating: 1, tags: ["Too Fast"], comment: "Changed mind" })
+    });
+    assert.equal(secondRev.status, 409, "Student feedback must lock after first submission");
+
+    // Verify quiz live lobby attendance count & synchronized start threshold
+    const lobbyOpen = await (await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "open_lobby", minStudents: 2 })
+    })).json();
+    assert.ok(lobbyOpen.ok && lobbyOpen.quiz.phase === "lobby");
+
+    // Only 1 student enters live quiz lobby -> starting for minStudents: 2 must block with 409
+    await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051&inQuiz=1`);
+    const prematureStart = await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "start", minStudents: 2 })
+    });
+    assert.equal(prematureStart.status, 409);
+
+    // Second student enters live quiz lobby -> counts match & start succeeds together
+    const s2Snap = await (await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sB&rollNo=23CSD052&inQuiz=1`)).json();
+    assert.equal(s2Snap.quiz.quizLiveCount, 2);
+    const syncedStart = await (await origFetch(`${base}/api/quiz/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "start", minStudents: 2 })
+    })).json();
+    assert.ok(syncedStart.ok && syncedStart.quiz.phase === "question");
+
     // Verify HTTP polling fallback /api/snapshot and ADMIN_SETUP_KEY guard + DATA_DIR persistence
     const pollSnap = await (await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`)).json();
     assert.equal(pollSnap.roomCode, roomCode);

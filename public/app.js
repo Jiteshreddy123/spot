@@ -611,6 +611,11 @@
       stuQuizBadge.innerHTML = `<span class="count-pill count-mint">Finished · ${qz.myPoints || 0} pts</span>`;
       stuQuizDesc.textContent = "Quiz finished! Open the arena to view your final rank and podium.";
       btnOpenStudentQuiz.textContent = "View Quiz Podium →";
+    } else if (qz.phase === "lobby") {
+      const joined = qz.quizLiveCount || 0;
+      stuQuizBadge.innerHTML = `<span class="count-pill count-lav">Lobby Open · ${joined} joined</span>`;
+      stuQuizDesc.textContent = "Waiting room is open! Enter now so everyone starts Question 1 together.";
+      btnOpenStudentQuiz.textContent = "Join Live Quiz Lobby →";
     } else {
       stuQuizBadge.innerHTML = `<span class="count-pill count-lav">Live Q${qNum}/${qz.questionCount}</span>`;
       stuQuizDesc.textContent = `Question ${qNum} of ${qz.questionCount} is running in the interactive Real Timed Quiz Arena.`;
@@ -626,23 +631,28 @@
     }
     studentReviewCard.classList.remove("hidden");
 
-    if (rev.myReview) {
+    const locked = Boolean(rev.myReview);
+    if (locked) {
+      stuReviewDoneBadge.textContent = "Submitted · Locked";
       stuReviewDoneBadge.classList.remove("hidden");
-      btnSubmitReview.textContent = "Update Rating";
-      if (!state.selectedRating) {
-        state.selectedRating = rev.myReview.rating;
-        state.selectedReviewTags = new Set(rev.myReview.tags || []);
-        reviewComment.value = rev.myReview.comment || "";
-      }
+      btnSubmitReview.textContent = "Feedback Submitted";
+      state.selectedRating = rev.myReview.rating;
+      state.selectedReviewTags = new Set(rev.myReview.tags || []);
+      reviewComment.value = rev.myReview.comment || "";
     } else {
       stuReviewDoneBadge.classList.add("hidden");
       btnSubmitReview.textContent = "Submit Rating";
     }
 
+    reviewComment.disabled = locked;
+    btnSubmitReview.disabled = locked;
+
     document.querySelectorAll("[data-star]").forEach((btn) => {
+      btn.disabled = locked;
       btn.classList.toggle("active", Number(btn.dataset.star) === state.selectedRating);
     });
     document.querySelectorAll("[data-rtag]").forEach((btn) => {
+      btn.disabled = locked;
       btn.classList.toggle("active", state.selectedReviewTags.has(btn.dataset.rtag));
     });
   }
@@ -1520,6 +1530,7 @@
   });
 
   btnExitRole.addEventListener("click", () => {
+    stopPollingFallback();
     if (state.es) {
       state.es.close();
       state.es = null;
@@ -1536,6 +1547,9 @@
     state.quizAnswers = {};
     state.selectedRating = 0;
     state.selectedReviewTags.clear();
+    reviewComment.value = "";
+    reviewComment.disabled = false;
+    btnSubmitReview.disabled = false;
     state.students = [];
     state.blockedRolls = [];
     showScreen("gate");
@@ -1544,6 +1558,7 @@
   // Student Review Events
   document.querySelectorAll("[data-star]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.review && state.review.myReview) return;
       state.selectedRating = Number(btn.dataset.star);
       reviewError.classList.add("hidden");
       renderStudentReview();
@@ -1552,6 +1567,7 @@
 
   document.querySelectorAll("[data-rtag]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.review && state.review.myReview) return;
       const tag = btn.dataset.rtag;
       if (state.selectedReviewTags.has(tag)) state.selectedReviewTags.delete(tag);
       else state.selectedReviewTags.add(tag);
@@ -1562,6 +1578,11 @@
   studentReviewForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     reviewError.classList.add("hidden");
+    if (state.review && state.review.myReview) {
+      reviewError.textContent = "Feedback already submitted and locked.";
+      reviewError.classList.remove("hidden");
+      return;
+    }
     if (!state.selectedRating) {
       reviewError.textContent = "Please tap 1 to 5 stars first.";
       reviewError.classList.remove("hidden");
@@ -1569,18 +1590,19 @@
     }
     btnSubmitReview.disabled = true;
     try {
-      await apiPost("/api/reviews", {
+      const res = await apiPost("/api/reviews", {
         roomCode: state.roomCode,
         rollNo: state.rollNo,
         rating: state.selectedRating,
         tags: Array.from(state.selectedReviewTags),
         comment: reviewComment.value.trim()
       });
-      showToast("Thanks for rating today's class!");
+      if (state.review && res.review) state.review.myReview = res.review;
+      renderStudentReview();
+      showToast("Feedback locked! Thanks for rating today's class.");
     } catch (err) {
       reviewError.textContent = err.message;
       reviewError.classList.remove("hidden");
-    } finally {
       btnSubmitReview.disabled = false;
     }
   });

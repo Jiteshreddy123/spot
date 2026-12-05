@@ -165,6 +165,7 @@ function serializeQuizForDisk(quiz) {
     sourceLabel: quiz.sourceLabel,
     launched: Boolean(quiz.launched),
     timePerQuestion: quiz.timePerQuestion || 20,
+    minStudents: quiz.minStudents || null,
     phase: quiz.phase || "draft",
     currentIndex: quiz.currentIndex || 0,
     questionStartedAt: quiz.questionStartedAt || null,
@@ -236,7 +237,8 @@ function createRoomState(code, pin, className, facultyName, saved = null) {
       ? saved.items.map((it) => ({ ...it, votes: new Set(Array.isArray(it.votes) ? it.votes : []) }))
       : [],
     resources: Array.isArray(saved?.resources) ? saved.resources : [],
-    clients: new Map(), // res -> { clientId, isFaculty }
+    clients: new Map(), // res -> { clientId, isFaculty, rollNo, inQuiz }
+    pollPresence: new Map(), // clientId -> { isFaculty, rollNo, inQuiz, lastSeenAt }
     lastPostAt: new Map(),
     lastActiveAt: saved?.lastActiveAt || Date.now()
   };
@@ -355,17 +357,72 @@ function serializeResource(r) {
 }
 
 function getUniqueStudentCount(room) {
+  const now = Date.now();
   const ids = new Set();
   for (const meta of room.clients.values()) {
-    if (!meta.isFaculty && meta.clientId) ids.add(meta.clientId);
+    if (!meta.isFaculty && (meta.clientId || meta.rollNo)) {
+      ids.add(meta.clientId || meta.rollNo);
+    }
+  }
+  if (room.pollPresence) {
+    for (const [cid, p] of room.pollPresence.entries()) {
+      if (now - p.lastSeenAt > 12000) {
+        room.pollPresence.delete(cid);
+        continue;
+      }
+      if (!p.isFaculty) ids.add(cid);
+    }
   }
   return ids.size;
 }
 
+function getQuizLiveStudents(room) {
+  const now = Date.now();
+  const byKey = new Map();
+  for (const meta of room.clients.values()) {
+    if (!meta.isFaculty && meta.inQuiz) {
+      const key = meta.rollNo || meta.clientId;
+      if (key) byKey.set(key, meta.rollNo || key);
+    }
+  }
+  if (room.pollPresence) {
+    for (const [cid, p] of room.pollPresence.entries()) {
+      if (now - p.lastSeenAt > 12000) {
+        room.pollPresence.delete(cid);
+        continue;
+      }
+      if (!p.isFaculty && p.inQuiz) {
+        const key = p.rollNo || cid;
+        if (key) byKey.set(key, p.rollNo || key);
+      }
+    }
+  }
+  const rolls = Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+  return { count: byKey.size, rolls };
+}
+
+function buildPresencePayload(room, isFaculty) {
+  const quizLive = getQuizLiveStudents(room);
+  return {
+    connectedCount: getUniqueStudentCount(room),
+    quizLiveCount: quizLive.count,
+    quizLiveRolls: isFaculty ? quizLive.rolls : undefined,
+    students: isFaculty ? getRoomStudentsList(room) : undefined
+  };
+}
+
 function getRoomStudentsList(room) {
+  const now = Date.now();
   const onlineRolls = new Set();
   for (const meta of room.clients.values()) {
     if (!meta.isFaculty && meta.rollNo) onlineRolls.add(meta.rollNo);
+  }
+  if (room.pollPresence) {
+    for (const [cid, p] of room.pollPresence.entries()) {
+      if (now - p.lastSeenAt <= 12000 && !p.isFaculty && p.rollNo) {
+        onlineRolls.add(p.rollNo);
+      }
+    }
   }
   const rosterByRoll = new Map();
   for (const s of db.students) {
@@ -533,6 +590,8 @@ function buildQuizForSnapshot(room, rollNo, isFaculty) {
   const leaderboard = Array.from((quiz.leaderboard || new Map()).values())
     .slice()
     .sort((a, b) => b.points - a.points || b.correctCount - a.correctCount || a.rollNo.localeCompare(b.rollNo));
+  const sessionOnlineCount = getUniqueStudentCount(room);
+  const quizLive = getQuizLiveStudents(room);
 
   return {
     id: quiz.id,
@@ -544,6 +603,10 @@ function buildQuizForSnapshot(room, rollNo, isFaculty) {
     launched: quiz.launched,
     phase: quiz.phase || (quiz.launched ? "question" : "draft"),
     timePerQuestion: quiz.timePerQuestion || 20,
+    minStudents: quiz.minStudents || null,
+    sessionOnlineCount,
+    quizLiveCount: quizLive.count,
+    quizLiveRolls: isFaculty ? quizLive.rolls : undefined,
     currentIndex: quiz.currentIndex || 0,
     questionStartedAt: quiz.questionStartedAt || null,
     questionEndsAt: quiz.questionEndsAt || null,
@@ -919,13 +982,14 @@ function resolveRoomRequestContext(reqUrl) {
   const clientId = (reqUrl.searchParams.get("clientId") || "").slice(0, 64);
   const rollNo = normalizeRollNo(reqUrl.searchParams.get("rollNo"));
   const facultyToken = (reqUrl.searchParams.get("facultyToken") || "").trim();
+  const inQuiz = reqUrl.searchParams.get("inQuiz") === "1";
   const room = getRoom(reqCode);
   if (!room) return { errorStatus: 404, error: "Room code not found. Check the code on the board." };
   const isFaculty = Boolean(facultyToken && room.facultyTokens.has(facultyToken));
   if (!isFaculty && rollNo && room.blockedRolls.has(rollNo)) {
     return { errorStatus: 403, error: `Roll No ${rollNo} was removed from this session.` };
   }
-  return { room, clientId, rollNo, isFaculty };
+  return { room, clientId, rollNo, isFaculty, inQuiz };
 }
 
 function json(res, status, data) {
@@ -1102,6 +1166,19 @@ const server = http.createServer(async (req, res) => {
       json(res, ctx.errorStatus, { error: ctx.error });
       return;
     }
+    if (!ctx.isFaculty && (ctx.clientId || ctx.rollNo)) {
+      const pKey = ctx.clientId || ctx.rollNo;
+      const prev = ctx.room.pollPresence.get(pKey);
+      ctx.room.pollPresence.set(pKey, {
+        isFaculty: false,
+        rollNo: ctx.rollNo,
+        inQuiz: ctx.inQuiz,
+        lastSeenAt: Date.now()
+      });
+      if (!prev || prev.inQuiz !== ctx.inQuiz) {
+        broadcast(ctx.room, "presence", (_cid, fac) => buildPresencePayload(ctx.room, fac));
+      }
+    }
     json(res, 200, buildSnapshot(ctx.room, ctx.clientId, ctx.isFaculty, ctx.rollNo));
     return;
   }
@@ -1113,7 +1190,7 @@ const server = http.createServer(async (req, res) => {
       json(res, ctx.errorStatus, { error: ctx.error });
       return;
     }
-    const { room, clientId, rollNo, isFaculty } = ctx;
+    const { room, clientId, rollNo, isFaculty, inQuiz } = ctx;
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -1123,19 +1200,16 @@ const server = http.createServer(async (req, res) => {
     });
     res.write(": connected\n\n");
 
-    room.clients.set(res, { clientId, isFaculty, rollNo });
+    if (!isFaculty && (clientId || rollNo)) {
+      room.pollPresence.delete(clientId || rollNo);
+    }
+    room.clients.set(res, { clientId, isFaculty, rollNo, inQuiz });
     sendSse(res, "snapshot", buildSnapshot(room, clientId, isFaculty, rollNo));
-    broadcast(room, "presence", (_cid, fac) => ({
-      connectedCount: getUniqueStudentCount(room),
-      students: fac ? getRoomStudentsList(room) : undefined
-    }));
+    broadcast(room, "presence", (_cid, fac) => buildPresencePayload(room, fac));
 
     req.on("close", () => {
       room.clients.delete(res);
-      broadcast(room, "presence", (_cid, fac) => ({
-        connectedCount: getUniqueStudentCount(room),
-        students: fac ? getRoomStudentsList(room) : undefined
-      }));
+      broadcast(room, "presence", (_cid, fac) => buildPresencePayload(room, fac));
     });
     return;
   }
@@ -1864,10 +1938,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       broadcastSnapshot(room);
-      broadcast(room, "presence", (_cid, fac) => ({
-        connectedCount: getUniqueStudentCount(room),
-        students: fac ? getRoomStudentsList(room) : undefined
-      }));
+      broadcast(room, "presence", (_cid, fac) => buildPresencePayload(room, fac));
       json(res, 200, { ok: true, rollNo });
     } catch (err) {
       json(res, 400, { error: err.message });
@@ -1979,6 +2050,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (room.blockedRolls.has(rollNo)) {
         json(res, 403, { error: "Restricted Roll No cannot submit a review." });
+        return;
+      }
+      if (room.reviews.has(rollNo)) {
+        json(res, 409, { error: "Feedback already submitted and cannot be changed." });
         return;
       }
       const rating = Number(body.rating);
@@ -2203,11 +2278,22 @@ const server = http.createServer(async (req, res) => {
       const launchNow = body.launched !== false;
       room.quiz.launched = launchNow;
       if (launchNow) {
-        const now = Date.now();
-        room.quiz.phase = "question";
-        room.quiz.questionStartedAt = now;
-        room.quiz.questionEndsAt = now + (room.quiz.timePerQuestion || 20) * 1000;
-        scheduleQuizTimer(room);
+        if (body.openLobby) {
+          room.quiz.phase = "lobby";
+          room.quiz.currentIndex = 0;
+          room.quiz.questionStartedAt = null;
+          room.quiz.questionEndsAt = null;
+          room.quiz.minStudents = body.minStudents
+            ? Math.max(1, parseInt(body.minStudents, 10) || 1)
+            : Math.max(1, getUniqueStudentCount(room) || 1);
+          clearQuizTimer(room);
+        } else {
+          const now = Date.now();
+          room.quiz.phase = "question";
+          room.quiz.questionStartedAt = now;
+          room.quiz.questionEndsAt = now + (room.quiz.timePerQuestion || 20) * 1000;
+          scheduleQuizTimer(room);
+        }
       } else {
         room.quiz.phase = "draft";
         clearQuizTimer(room);
@@ -2220,7 +2306,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Faculty live Real Timed quiz stage controls (start | reveal | next | finish)
+  // Faculty live Real Timed quiz stage controls (open_lobby | set_min_students | start | reveal | next | finish)
   if (req.method === "POST" && pathname === "/api/quiz/control") {
     try {
       const body = await parseJsonBody(req);
@@ -2237,7 +2323,30 @@ const server = http.createServer(async (req, res) => {
       const action = String(body.action || "");
       const now = Date.now();
 
-      if (action === "start") {
+      if (action === "open_lobby") {
+        qz.launched = true;
+        qz.phase = "lobby";
+        qz.currentIndex = 0;
+        qz.questionStartedAt = null;
+        qz.questionEndsAt = null;
+        qz.minStudents = body.minStudents !== undefined
+          ? Math.max(1, parseInt(body.minStudents, 10) || 1)
+          : Math.max(1, getUniqueStudentCount(room) || qz.minStudents || 1);
+        clearQuizTimer(room);
+      } else if (action === "set_min_students") {
+        qz.minStudents = Math.max(1, parseInt(body.minStudents, 10) || 1);
+      } else if (action === "start") {
+        if (body.minStudents !== undefined && Number(body.minStudents) > 0) {
+          const required = Math.max(1, parseInt(body.minStudents, 10));
+          qz.minStudents = required;
+          const quizLive = getQuizLiveStudents(room);
+          if (quizLive.count < required) {
+            json(res, 409, {
+              error: `Waiting for students to join the quiz room (${quizLive.count}/${required} in live lobby).`
+            });
+            return;
+          }
+        }
         qz.launched = true;
         qz.currentIndex = 0;
         qz.phase = "question";
