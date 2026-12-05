@@ -32,6 +32,7 @@
   // Elements
   const quizRoomBadge = document.getElementById("quiz-room-badge");
   const quizRoleBadge = document.getElementById("quiz-role-badge");
+  const quizAiPill = document.getElementById("quiz-ai-pill");
   const btnBackClass = document.getElementById("btn-back-class");
   const toastEl = document.getElementById("toast");
 
@@ -627,10 +628,13 @@
     quizRoleBadge.textContent = state.role === "faculty" ? "Faculty Host" : `Student · ${state.rollNo}`;
 
     if (state.role === "faculty") {
+      if (quizAiPill) quizAiPill.classList.remove("hidden");
       facArena.classList.remove("hidden");
       stuArena.classList.add("hidden");
       renderFacultyArena();
     } else {
+      document.title = "Spot — Real Timed Quiz";
+      if (quizAiPill) quizAiPill.classList.add("hidden");
       stuArena.classList.remove("hidden");
       facArena.classList.add("hidden");
       renderStudentArena();

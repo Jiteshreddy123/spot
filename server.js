@@ -210,6 +210,8 @@ function serializeRoomForDisk(room) {
     pausedMistakes: Boolean(room.pausedMistakes),
     pausedDoubts: Boolean(room.pausedDoubts),
     reviewOpen: Boolean(room.reviewOpen),
+    classEnded: Boolean(room.classEnded),
+    classEndedAt: room.classEndedAt || null,
     closed: Boolean(room.closed),
     reviews: Array.from(room.reviews.entries()),
     aiDoubtStatus: room.aiDoubtStatus && room.aiDoubtStatus.state === "running" ? null : (room.aiDoubtStatus || null),
@@ -231,6 +233,8 @@ function createRoomState(code, pin, className, facultyName, saved = null) {
     pausedMistakes: Boolean(saved?.pausedMistakes),
     pausedDoubts: Boolean(saved?.pausedDoubts),
     reviewOpen: Boolean(saved?.reviewOpen),
+    classEnded: Boolean(saved?.classEnded),
+    classEndedAt: saved?.classEndedAt || null,
     closed: Boolean(saved?.closed),
     reviews: new Map(Array.isArray(saved?.reviews) ? saved.reviews : []), // rollNo -> { rating, tags, comment, createdAt }
     aiDoubtStatus: saved?.aiDoubtStatus || null,
@@ -329,7 +333,7 @@ function getRoom(code) {
   return r || null;
 }
 
-function serializeItem(item, clientId, isFaculty, rollNo) {
+function serializeItem(item, clientId, isFaculty, rollNo, revealPostClass = false) {
   const isOwner = Boolean((clientId && item.clientId === clientId) || (rollNo && item.rollNo === rollNo));
   return {
     id: item.id,
@@ -342,8 +346,8 @@ function serializeItem(item, clientId, isFaculty, rollNo) {
     createdAt: item.createdAt,
     votes: item.votes.size,
     voted: clientId ? item.votes.has(clientId) : false,
-    // Strictly private to the asking student (and visible to faculty for transparency)
-    aiAnswer: item.aiAnswer && (isOwner || isFaculty) ? item.aiAnswer : undefined,
+    // Strictly private to the asking student once class ends (and visible to faculty)
+    aiAnswer: item.aiAnswer && (isOwner || isFaculty) && (isFaculty || revealPostClass) ? item.aiAnswer : undefined,
     facultyAnswer: item.facultyAnswer || undefined
   };
 }
@@ -451,6 +455,8 @@ function buildReviewSummary(room, rollNo, isFaculty) {
   if (!isFaculty) {
     return {
       open: room.reviewOpen,
+      classEnded: Boolean(room.classEnded),
+      endedAt: room.classEndedAt || null,
       totalReviews,
       avgRating,
       myReview: rollNo && room.reviews.has(rollNo) ? room.reviews.get(rollNo) : null
@@ -473,6 +479,8 @@ function buildReviewSummary(room, rollNo, isFaculty) {
 
   return {
     open: room.reviewOpen,
+    classEnded: Boolean(room.classEnded),
+    endedAt: room.classEndedAt || null,
     totalReviews,
     avgRating,
     tagCounts,
@@ -808,17 +816,19 @@ function visibleItemsFor(room, clientId, isFaculty, rollNo) {
 }
 
 function buildSnapshot(room, clientId, isFaculty, rollNo) {
+  const revealPostClass = Boolean(room.classEnded || room.reviewOpen);
   return {
     roomCode: room.roomCode,
     className: room.className,
     facultyName: room.facultyName || "",
     pausedMistakes: room.pausedMistakes,
     pausedDoubts: room.pausedDoubts,
+    classEnded: Boolean(room.classEnded),
     closed: Boolean(room.closed),
     connectedCount: getUniqueStudentCount(room),
     students: isFaculty ? getRoomStudentsList(room) : undefined,
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
-    items: visibleItemsFor(room, clientId, isFaculty, rollNo).map((it) => serializeItem(it, clientId, isFaculty, rollNo)),
+    items: visibleItemsFor(room, clientId, isFaculty, rollNo).map((it) => serializeItem(it, clientId, isFaculty, rollNo, revealPostClass)),
     resources: room.resources.map(serializeResource),
     review: buildReviewSummary(room, rollNo, isFaculty),
     quiz: buildQuizForSnapshot(room, rollNo, isFaculty)
@@ -1796,6 +1806,10 @@ const server = http.createServer(async (req, res) => {
         json(res, 410, { error: "This class session has been closed by faculty." });
         return;
       }
+      if (room.classEnded) {
+        json(res, 409, { error: "Class has ended. View your doubts and post-class answers below." });
+        return;
+      }
       const type = body.type === "mistake" ? "mistake" : "doubt";
       if (type === "mistake" && room.pausedMistakes) {
         json(res, 423, { error: "Board mistake alerts are paused by faculty." });
@@ -1854,7 +1868,7 @@ const server = http.createServer(async (req, res) => {
             continue;
           }
           sendSse(clientRes, "item_created", {
-            item: serializeItem(item, meta.clientId, meta.isFaculty),
+            item: serializeItem(item, meta.clientId, meta.isFaculty, meta.rollNo, Boolean(room.classEnded || room.reviewOpen)),
             snapshot: buildSnapshot(room, meta.clientId, meta.isFaculty, meta.rollNo)
           });
         } catch (_) {
@@ -2032,6 +2046,8 @@ const server = http.createServer(async (req, res) => {
         room.quiz = null;
         room.reviews.clear();
         room.reviewOpen = false;
+        room.classEnded = false;
+        room.classEndedAt = null;
         room.closed = false;
         room.aiDoubtStatus = null;
         room.pausedMistakes = false;
@@ -2060,18 +2076,25 @@ const server = http.createServer(async (req, res) => {
         room.pausedDoubts = next;
         broadcastSnapshot(room);
         json(res, 200, { ok: true, pausedMistakes: room.pausedMistakes, pausedDoubts: room.pausedDoubts });
-      } else if (action === "start_review") {
+      } else if (action === "start_review" || action === "end_class") {
         room.reviewOpen = true;
+        room.classEnded = true;
+        room.classEndedAt = Date.now();
+        room.pausedMistakes = true;
+        room.pausedDoubts = true;
         const unresolvedCount = room.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer).length;
-        room.aiDoubtStatus = unresolvedCount > 0
-          ? {
-              state: "ready",
-              answeredCount: 0,
-              message: `${unresolvedCount} missed doubt(s) left — reply manually below or click Let AI Answer.`
-            }
-          : null;
+        saveDb();
+        // Immediately notify students so the 6s rating popup appears without delay
         broadcastSnapshot(room, true);
-        json(res, 200, { ok: true, reviewOpen: true, unresolvedCount });
+        let answeredCount = 0;
+        if (unresolvedCount > 0) {
+          try {
+            const aiRes = await answerUnresolvedDoubtsWithGemini(room);
+            answeredCount = aiRes?.answeredCount || 0;
+          } catch (_) {}
+        }
+        saveDb();
+        json(res, 200, { ok: true, reviewOpen: true, classEnded: true, unresolvedCount, answeredCount });
       } else if (action === "close_review" || action === "close_session") {
         clearQuizTimer(room);
         room.reviewOpen = false;

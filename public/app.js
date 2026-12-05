@@ -46,6 +46,7 @@
     defaultRoomCode: "",
     pausedMistakes: false,
     pausedDoubts: false,
+    classEnded: false,
     sessionClosed: false,
     connectedCount: 0,
     students: [],
@@ -53,6 +54,9 @@
     items: [],
     resources: [],
     review: null,
+    reviewPopupKey: null,
+    reviewPopupDismissed: false,
+    reviewPopupTimer: null,
     quiz: null,
     quizAnswers: {},
     quizFile: null,
@@ -74,10 +78,10 @@
 
   // Core Layout Elements
   const topbar = document.getElementById("topbar");
+  const topbarBrand = topbar ? topbar.querySelector(".brand") : null;
   const roomChip = document.getElementById("room-chip");
   const roomChipText = document.getElementById("room-chip-text");
   const identityPill = document.getElementById("identity-pill");
-  const btnExitRole = document.getElementById("btn-exit-role");
 
   const roleGate = document.getElementById("role-gate");
   const gatePanelHero = document.getElementById("gate-panel-hero");
@@ -138,8 +142,9 @@
   const stuDoubtsCount = document.getElementById("stu-doubts-count");
   const stuResourcesCount = document.getElementById("stu-resources-count");
   const studentResourcesList = document.getElementById("student-resources-list");
-  const studentReviewCard = document.getElementById("student-review-card");
-  const stuReviewDoneBadge = document.getElementById("stu-review-done-badge");
+  const studentReviewModal = document.getElementById("student-review-modal");
+  const reviewPopupTimerEl = document.getElementById("review-popup-timer");
+  const reviewModalClose = document.getElementById("review-modal-close");
   const studentReviewForm = document.getElementById("student-review-form");
   const reviewComment = document.getElementById("review-comment");
   const btnSubmitReview = document.getElementById("btn-submit-review");
@@ -184,7 +189,6 @@
   const btnReviewToggle = document.getElementById("btn-review-toggle");
   const btnNewRoom = document.getElementById("btn-new-room");
   const facReviewPanel = document.getElementById("fac-review-panel");
-  const btnAiAnswerAll = document.getElementById("btn-ai-answer-all");
   const facReviewAvg = document.getElementById("fac-review-avg");
   const facReviewCount = document.getElementById("fac-review-count");
   const facReviewTags = document.getElementById("fac-review-tags");
@@ -390,6 +394,12 @@
 
   function syncStudentPauseState() {
     if (state.role !== "student") return;
+    if (state.classEnded) {
+      postInput.disabled = true;
+      sendBtn.disabled = true;
+      postFeedback.textContent = "Class has ended — check your doubts, post-class answers, and shared files below.";
+      return;
+    }
     const isPaused = state.postType === "mistake" ? state.pausedMistakes : state.pausedDoubts;
     if (isPaused) {
       postInput.disabled = true;
@@ -400,7 +410,7 @@
     } else {
       postInput.disabled = false;
       sendBtn.disabled = false;
-      if (postFeedback.textContent.includes("paused by faculty")) {
+      if (postFeedback.textContent.includes("paused by faculty") || postFeedback.textContent.includes("Class has ended")) {
         postFeedback.textContent = "";
       }
     }
@@ -538,7 +548,7 @@
             ` : ""}
             ${it.aiAnswer ? `
               <div class="ai-answer-box">
-                <span class="ai-answer-label">Private AI Answer · Only you see this</span>
+                <span class="ai-answer-label">Post-Class Answer · Only you see this</span>
                 <div class="ai-answer-text">${esc(it.aiAnswer.text)}</div>
               </div>
             ` : ""}
@@ -584,7 +594,7 @@
         </div>
         <div class="item-text">${esc(it.text)}</div>
         <div class="ai-answer-box">
-          <span class="ai-answer-label">Gemini AI Private Explanation</span>
+          <span class="ai-answer-label">Private Post-Class Answer</span>
           <div class="ai-answer-text">${esc(it.aiAnswer.text)}</div>
         </div>
       </article>
@@ -625,43 +635,68 @@
     }
   }
 
+  function closeReviewPopup(markDismissed = true) {
+    if (state.reviewPopupTimer) {
+      clearInterval(state.reviewPopupTimer);
+      state.reviewPopupTimer = null;
+    }
+    if (studentReviewModal) studentReviewModal.classList.add("hidden");
+    if (markDismissed) state.reviewPopupDismissed = true;
+  }
+
   function renderStudentReview() {
     const rev = state.review;
-    if (!rev || !rev.open) {
-      if (rev && !rev.myReview && state.selectedRating) {
+    if (!rev || !rev.open || rev.myReview) {
+      if (!rev || !rev.open) {
+        state.reviewPopupKey = null;
+        state.reviewPopupDismissed = false;
         state.selectedRating = 0;
         state.selectedReviewTags.clear();
         reviewComment.value = "";
         reviewComment.disabled = false;
         btnSubmitReview.disabled = false;
       }
-      studentReviewCard.classList.add("hidden");
+      closeReviewPopup(Boolean(rev && rev.myReview));
       return;
     }
-    studentReviewCard.classList.remove("hidden");
 
-    const locked = Boolean(rev.myReview);
-    if (locked) {
-      stuReviewDoneBadge.textContent = "Submitted · Locked";
-      stuReviewDoneBadge.classList.remove("hidden");
-      btnSubmitReview.textContent = "Feedback Submitted";
-      state.selectedRating = rev.myReview.rating;
-      state.selectedReviewTags = new Set(rev.myReview.tags || []);
-      reviewComment.value = rev.myReview.comment || "";
-    } else {
-      stuReviewDoneBadge.classList.add("hidden");
-      btnSubmitReview.textContent = "Submit Rating";
+    const popupKey = String(rev.endedAt || state.roomCode);
+    if (state.reviewPopupDismissed && state.reviewPopupKey === popupKey) {
+      return;
     }
 
-    reviewComment.disabled = locked;
-    btnSubmitReview.disabled = locked;
+    if (state.reviewPopupKey !== popupKey) {
+      state.reviewPopupKey = popupKey;
+      state.reviewPopupDismissed = false;
+      state.selectedRating = 0;
+      state.selectedReviewTags.clear();
+      reviewComment.value = "";
+      reviewComment.disabled = false;
+      btnSubmitReview.disabled = false;
+      btnSubmitReview.textContent = "Submit Rating";
+      reviewError.classList.add("hidden");
+
+      if (studentReviewModal) {
+        studentReviewModal.classList.remove("hidden");
+        let remaining = 6;
+        if (reviewPopupTimerEl) reviewPopupTimerEl.textContent = `${remaining}s`;
+        if (state.reviewPopupTimer) clearInterval(state.reviewPopupTimer);
+        state.reviewPopupTimer = setInterval(() => {
+          remaining -= 1;
+          if (reviewPopupTimerEl) reviewPopupTimerEl.textContent = `${Math.max(0, remaining)}s`;
+          if (remaining <= 0) {
+            closeReviewPopup(true);
+          }
+        }, 1000);
+      }
+    }
 
     document.querySelectorAll("[data-star]").forEach((btn) => {
-      btn.disabled = locked;
+      btn.disabled = false;
       btn.classList.toggle("active", Number(btn.dataset.star) === state.selectedRating);
     });
     document.querySelectorAll("[data-rtag]").forEach((btn) => {
-      btn.disabled = locked;
+      btn.disabled = false;
       btn.classList.toggle("active", state.selectedReviewTags.has(btn.dataset.rtag));
     });
   }
@@ -701,7 +736,6 @@
             <span></span>
             <div class="fac-actions">
               ${it.type === "doubt" ? `<button type="button" class="btn btn-soft btn-sm" data-fac-reply-toggle="${it.id}">Write Answer</button>` : ""}
-              ${it.type === "doubt" && !it.aiAnswer ? `<button type="button" class="btn btn-lav btn-sm" data-fac-ai-single="${it.id}">✦ AI Answer</button>` : ""}
               ${it.status === "active" ? `<button type="button" class="btn btn-soft btn-sm" data-status="${it.id}:checking">Checking</button>` : ""}
               <button type="button" class="btn btn-mint btn-sm" data-status="${it.id}:resolved">${resolveLabel}</button>
             </div>
@@ -800,10 +834,6 @@
       btn.addEventListener("click", () => sendFacultyDoubtAnswer(btn.dataset.facReplySend, btn));
     });
 
-    document.querySelectorAll("[data-fac-ai-single]").forEach((btn) => {
-      btn.addEventListener("click", () => sendAiDoubtAnswer(btn.dataset.facAiSingle, btn));
-    });
-
     if (!studentsModal.classList.contains("hidden")) {
       renderStudentsModal();
     }
@@ -830,19 +860,12 @@
 
   function renderFacultyReviewPanel() {
     const rev = state.review;
-    const isOpen = Boolean(rev && rev.open);
-    if (state.sessionClosed) {
-      btnReviewToggle.textContent = "Reopen Session";
-      btnReviewToggle.classList.remove("active");
-    } else {
-      btnReviewToggle.textContent = isOpen ? "Close Session" : "End Session";
-      btnReviewToggle.classList.toggle("active", isOpen);
-    }
+    const ended = Boolean(state.classEnded || (rev && rev.open));
+    btnReviewToggle.textContent = ended ? "✓ Class Ended" : "End Class";
+    btnReviewToggle.disabled = ended;
+    btnReviewToggle.classList.toggle("active", ended);
 
-    const unresolvedDoubts = state.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer);
-    btnAiAnswerAll.classList.toggle("hidden", !(isOpen && unresolvedDoubts.length > 0));
-
-    if (!rev || (!isOpen && rev.totalReviews === 0)) {
+    if (!rev || (!ended && rev.totalReviews === 0)) {
       facReviewPanel.classList.add("hidden");
       return;
     }
@@ -853,7 +876,7 @@
     const tagEntries = Object.entries(rev.tagCounts || {}).sort((a, b) => b[1] - a[1]);
     facReviewTags.innerHTML = tagEntries.length
       ? tagEntries.map(([tag, cnt]) => `<span class="review-summary-chip">${esc(tag)} (${cnt})</span>`).join("")
-      : `<span class="muted">${isOpen ? "Waiting for student ratings..." : "No tags selected."}</span>`;
+      : `<span class="muted">${ended ? "Waiting for student ratings..." : "No tags selected."}</span>`;
 
     if (rev.aiDoubtStatus && rev.aiDoubtStatus.message) {
       facAiDoubtStatus.textContent = rev.aiDoubtStatus.message;
@@ -1116,6 +1139,7 @@
     if (snap.facultyName && !state.facultyName) state.facultyName = snap.facultyName;
     state.pausedMistakes = Boolean(snap.pausedMistakes);
     state.pausedDoubts = Boolean(snap.pausedDoubts);
+    state.classEnded = Boolean(snap.classEnded);
     state.sessionClosed = Boolean(snap.closed);
     state.connectedCount = snap.connectedCount;
     state.students = snap.students || [];
@@ -1341,16 +1365,14 @@
         showToast("Cleared resolved items");
       } else if (action === "clean_room") {
         state.sessionClosed = false;
+        state.classEnded = false;
+        state.reviewPopupKey = null;
+        state.reviewPopupDismissed = false;
         showToast(`Room ${state.roomCode} cleaned — ready for a fresh session`);
-      } else if (action === "close_review" || action === "close_session") {
-        state.sessionClosed = true;
-        if (state.review) state.review.open = false;
+      } else if (action === "end_class" || action === "start_review") {
+        state.classEnded = true;
         renderFacultyReviewPanel();
-        showToast("Session closed for all students");
-      } else if (action === "reopen_session") {
-        state.sessionClosed = false;
-        renderFacultyReviewPanel();
-        showToast(`Session ${state.roomCode} reopened for students`);
+        showToast("Class ended — missed doubts answered privately");
       }
     } catch (err) {
       showToast(err.message);
@@ -1574,31 +1596,48 @@
     }
   });
 
-  btnExitRole.addEventListener("click", () => {
-    stopPollingFallback();
-    if (state.es) {
-      state.es.close();
-      state.es = null;
-    }
-    state.role = null;
-    state.facultyToken = null;
-    state.facultyName = "";
-    state.adminToken = null;
-    state.adminUser = null;
-    state.items = [];
-    state.resources = [];
-    state.review = null;
-    state.quiz = null;
-    state.quizAnswers = {};
-    state.selectedRating = 0;
-    state.selectedReviewTags.clear();
-    reviewComment.value = "";
-    reviewComment.disabled = false;
-    btnSubmitReview.disabled = false;
-    state.students = [];
-    state.blockedRolls = [];
-    showScreen("gate");
-  });
+  if (topbarBrand) {
+    topbarBrand.style.cursor = "pointer";
+    topbarBrand.title = "Return to Spot Home";
+    topbarBrand.addEventListener("click", () => {
+      stopPollingFallback();
+      closeReviewPopup(false);
+      if (state.es) {
+        state.es.close();
+        state.es = null;
+      }
+      state.role = null;
+      state.facultyToken = null;
+      state.facultyName = "";
+      state.adminToken = null;
+      state.adminUser = null;
+      state.items = [];
+      state.resources = [];
+      state.review = null;
+      state.reviewPopupKey = null;
+      state.reviewPopupDismissed = false;
+      state.classEnded = false;
+      state.quiz = null;
+      state.quizAnswers = {};
+      state.selectedRating = 0;
+      state.selectedReviewTags.clear();
+      reviewComment.value = "";
+      reviewComment.disabled = false;
+      btnSubmitReview.disabled = false;
+      state.students = [];
+      state.blockedRolls = [];
+      showScreen("gate");
+    });
+  }
+
+  if (reviewModalClose) {
+    reviewModalClose.addEventListener("click", () => closeReviewPopup(true));
+  }
+  if (studentReviewModal) {
+    studentReviewModal.addEventListener("click", (e) => {
+      if (e.target === studentReviewModal) closeReviewPopup(true);
+    });
+  }
 
   // Student Review Events
   document.querySelectorAll("[data-star]").forEach((btn) => {
@@ -1776,30 +1815,6 @@
     }
   }
 
-  async function sendAiDoubtAnswer(itemId, btnEl) {
-    if (btnEl) {
-      btnEl.disabled = true;
-      btnEl.textContent = "Generating...";
-    }
-    try {
-      const res = await apiPost("/api/doubts/ai-answer", {
-        roomCode: state.roomCode,
-        facultyToken: state.facultyToken,
-        itemId: itemId || undefined
-      });
-      showToast(`AI privately answered ${res.answeredCount || 0} doubt(s)`);
-    } catch (err) {
-      showToast(err.message);
-    } finally {
-      if (btnEl) {
-        btnEl.disabled = false;
-        btnEl.textContent = itemId ? "✦ AI Answer" : "✦ Let AI Answer Missed";
-      }
-    }
-  }
-
-  btnAiAnswerAll.addEventListener("click", () => sendAiDoubtAnswer(null, btnAiAnswerAll));
-
   function openQuizStudio(role) {
     try {
       sessionStorage.setItem("spot_quiz_session", JSON.stringify({
@@ -1855,12 +1870,8 @@
     });
   }
   btnReviewToggle.addEventListener("click", () => {
-    if (state.sessionClosed) {
-      facultyControl("reopen_session");
-      return;
-    }
-    const isOpen = Boolean(state.review && state.review.open);
-    facultyControl(isOpen ? "close_review" : "start_review");
+    if (state.classEnded) return;
+    facultyControl("end_class");
   });
   btnNewRoom.addEventListener("click", () => facultyControl("new_room"));
   btnQuickRectify.addEventListener("click", () => {

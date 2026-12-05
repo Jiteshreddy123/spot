@@ -59,7 +59,11 @@ test("Client JS scripts compile cleanly and HTML structural invariants hold", as
   const facControls = html.match(/<div class="faculty-controls">[\s\S]*?<\/div>/);
   assert.ok(facControls && !facControls[0].includes("btn-copy-link"), "btn-copy-link must not sit beside Chime On");
   assert.ok(!html.includes("fac-alert-count"), "Alerts stat beside Students must be removed");
-  assert.ok(html.includes("End Session"), "End & Review should be renamed to End Session");
+  assert.ok(html.includes("End Class"), "Faculty action should be simplified to single End Class button");
+  assert.ok(!html.includes("Close Session") && !html.includes("End Session"), "Confusing End Session / Close Session labels must be removed");
+  assert.ok(!html.includes("btn-exit-role") && !html.includes("btn-ai-answer-all"), "Exit and manual AI trigger buttons must be removed");
+  assert.ok(html.includes('id="student-review-modal"'), "Student rating must be a timed popup modal, not a static card");
+  assert.ok(!html.includes('id="student-review-card"'), "Static student review card must be removed");
 
   const qrModal = html.match(/<div class="modal-backdrop hidden" id="qr-modal">[\s\S]*?<\/body>/);
   assert.ok(qrModal && qrModal[0].includes('class="qr-link-label">Link</span>') && qrModal[0].includes('id="btn-copy-link"'));
@@ -441,16 +445,7 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
       return origFetch(url, opts);
     };
 
-    // Faculty ends class session: doubts stay open for manual reply or AI trigger
-    const endRes = await (await origFetch(`${base}/api/session/control`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({ roomCode, action: "start_review" })
-    })).json();
-    assert.ok(endRes.ok && endRes.reviewOpen);
-    assert.equal(answeredIds.length, 0, "Should wait for faculty choice before calling Gemini");
-
-    // Faculty manually replies to Doubt B
+    // Faculty manually replies to Doubt B before ending class
     const manualReply = await (await origFetch(`${base}/api/doubts/answer`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
@@ -459,19 +454,29 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     assert.ok(manualReply.ok && manualReply.item.status === "resolved");
     assert.ok(manualReply.item.facultyAnswer.text.includes("unique non-null"));
 
-    // Faculty presses AI Answer button for remaining unanswered Doubt A
-    const aiTrigger = await (await origFetch(`${base}/api/doubts/ai-answer`, {
+    // Faculty ends class: Gemini AUTOMATICALLY answers remaining unanswered Doubt A by default (no AI button needed)
+    const endRes = await (await origFetch(`${base}/api/session/control`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({ roomCode, itemId: dA.item.id })
+      body: JSON.stringify({ roomCode, action: "end_class" })
     })).json();
-    assert.ok(aiTrigger.ok && aiTrigger.answeredCount === 1);
-    assert.ok(answeredIds.includes(dA.item.id));
-    assert.ok(!answeredIds.includes(dB.item.id));
+    assert.ok(endRes.ok && endRes.reviewOpen && endRes.classEnded);
+    assert.ok(endRes.answeredCount >= 1);
+    assert.ok(answeredIds.includes(dA.item.id), "Gemini must auto-answer unanswered doubt A on End Class");
+    assert.ok(!answeredIds.includes(dB.item.id), "Manually answered doubt B must not be overwritten");
 
+    // Student keeps dashboard after End Class, can read private answer ONLY after End Class, and cannot post new live doubts
     const snapA = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sA&rollNo=23CSD051`);
+    assert.equal(snapA.classEnded, true);
     const itemAForOwner = snapA.items.find((i) => i.id === dA.item.id);
     assert.ok(itemAForOwner.aiAnswer && itemAForOwner.aiAnswer.text.includes("B+ trees"));
+
+    const postAfterEnd = await origFetch(`${base}/api/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, clientId: "sA", rollNo: "23CSD051", type: "doubt", text: "Late doubt" })
+    });
+    assert.equal(postAfterEnd.status, 409, "New live doubts should pause once class ends");
 
     // Verify Student B sees facultyAnswer on Doubt B, and cannot see Student A's private AI answer
     const snapB = await readSseSnapshot(`room=${roomCode}&role=student&clientId=sB&rollNo=23CSD052`);
@@ -561,54 +566,9 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     assert.equal(cleanedSnap.items.length, 0);
     assert.equal(cleanedSnap.resources.length, 0);
     assert.equal(cleanedSnap.quiz, null);
+    assert.equal(cleanedSnap.classEnded, false);
     assert.equal(cleanedSnap.review.open, false);
     assert.equal(cleanedSnap.review.totalReviews, 0);
-
-    // Verify closing the session notifies & disconnects students and blocks re-entry until reopened
-    const stuStreamCtrl = new AbortController();
-    const stuStreamPromise = fetch(`${base}/api/stream?room=${roomCode}&role=student&clientId=sClose1&rollNo=23CSD051`, {
-      signal: stuStreamCtrl.signal
-    });
-    const stuResp = await stuStreamPromise;
-    const stuReader = stuResp.body.getReader();
-    let streamBuf = "";
-    const readUntil = async (needle) => {
-      while (!streamBuf.includes(needle)) {
-        const { value, done } = await stuReader.read();
-        if (done) break;
-        streamBuf += Buffer.from(value).toString("utf8");
-      }
-      return streamBuf;
-    };
-    await readUntil("event: snapshot");
-
-    const closeRes = await (await origFetch(`${base}/api/session/control`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({ roomCode, action: "close_review" })
-    })).json();
-    assert.ok(closeRes.ok && closeRes.closed === true);
-
-    const closedStreamData = await readUntil("event: session_closed");
-    assert.ok(closedStreamData.includes("event: session_closed"));
-    stuStreamCtrl.abort();
-
-    const blockedEnter = await origFetch(`${base}/api/student/enter`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ roomCode, rollNo: "23CSD051", clientId: "sClose1" })
-    });
-    assert.equal(blockedEnter.status, 410);
-
-    const blockedPoll = await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sClose1&rollNo=23CSD051`);
-    assert.equal(blockedPoll.status, 410);
-
-    const reopenRes = await (await origFetch(`${base}/api/session/control`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
-      body: JSON.stringify({ roomCode, action: "reopen_session" })
-    })).json();
-    assert.ok(reopenRes.ok && reopenRes.closed === false);
   } finally {
     global.fetch = origFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;

@@ -3101,6 +3101,12 @@ html, body {
 .rt-podium-row.top-2 { background: var(--sky-bg); border-color: var(--sky-border); }
 .rt-podium-row.top-3 { background: var(--peach-bg); border-color: var(--peach-border); }
 
+.review-modal-box {
+  max-width: 500px;
+  width: min(500px, calc(100vw - 24px));
+  animation: gateReveal 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .btn-peach-soft {
   background: var(--peach-bg);
   color: var(--peach-ink);
