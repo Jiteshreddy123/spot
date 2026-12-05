@@ -548,6 +548,21 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     const savedState = JSON.parse(fs.readFileSync(dbPath, "utf8"));
     assert.ok(savedState.roomsState && savedState.roomsState[roomCode], "Active room state should persist in db.json");
     assert.ok(Array.isArray(savedState.adminSessions) && savedState.adminSessions.length > 0, "Admin sessions should persist in db.json");
+
+    // Verify Faculty Clean Room wipes all room items, quiz, reviews, and resources in one action
+    const cleanRes = await (await origFetch(`${base}/api/session/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "clean_room" })
+    })).json();
+    assert.ok(cleanRes.ok && cleanRes.cleaned === true);
+
+    const cleanedSnap = await (await origFetch(`${base}/api/snapshot?room=${roomCode}&facultyToken=${encodeURIComponent(facultyToken)}`)).json();
+    assert.equal(cleanedSnap.items.length, 0);
+    assert.equal(cleanedSnap.resources.length, 0);
+    assert.equal(cleanedSnap.quiz, null);
+    assert.equal(cleanedSnap.review.open, false);
+    assert.equal(cleanedSnap.review.totalReviews, 0);
   } finally {
     global.fetch = origFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;

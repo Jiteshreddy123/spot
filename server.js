@@ -1982,6 +1982,30 @@ const server = http.createServer(async (req, res) => {
         room.items = [];
         broadcastSnapshot(room);
         json(res, 200, { ok: true, roomCode: room.roomCode });
+      } else if (action === "clean_room") {
+        clearQuizTimer(room);
+        room.items = [];
+        for (const r of room.resources) {
+          if (r.storedName) {
+            try { fs.unlinkSync(path.join(UPLOADS_DIR, r.storedName)); } catch (_) {}
+          }
+        }
+        room.resources = [];
+        room.quiz = null;
+        room.reviews.clear();
+        room.reviewOpen = false;
+        room.aiDoubtStatus = null;
+        room.pausedMistakes = false;
+        room.pausedDoubts = false;
+        room.blockedRolls.clear();
+        const cls = db.classes.find((c) => c.roomCode === room.roomCode);
+        if (cls) {
+          cls.avgRating = 0;
+          cls.totalReviews = 0;
+        }
+        saveDb();
+        broadcastSnapshot(room, true);
+        json(res, 200, { ok: true, roomCode: room.roomCode, cleaned: true });
       } else if (action === "toggle_pause_mistakes") {
         room.pausedMistakes = !room.pausedMistakes;
         broadcastSnapshot(room);

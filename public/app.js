@@ -179,6 +179,7 @@
   const btnPauseMistakes = document.getElementById("btn-pause-mistakes");
   const btnPauseDoubts = document.getElementById("btn-pause-doubts");
   const btnClearResolved = document.getElementById("btn-clear-resolved");
+  const btnCleanRoom = document.getElementById("btn-clean-room");
   const btnReviewToggle = document.getElementById("btn-review-toggle");
   const btnNewRoom = document.getElementById("btn-new-room");
   const facReviewPanel = document.getElementById("fac-review-panel");
@@ -626,6 +627,13 @@
   function renderStudentReview() {
     const rev = state.review;
     if (!rev || !rev.open) {
+      if (rev && !rev.myReview && state.selectedRating) {
+        state.selectedRating = 0;
+        state.selectedReviewTags.clear();
+        reviewComment.value = "";
+        reviewComment.disabled = false;
+        btnSubmitReview.disabled = false;
+      }
       studentReviewCard.classList.add("hidden");
       return;
     }
@@ -1306,6 +1314,8 @@
         showToast(`New room ${res.roomCode} ready`);
       } else if (action === "clear_resolved") {
         showToast("Cleared resolved items");
+      } else if (action === "clean_room") {
+        showToast(`Room ${state.roomCode} cleaned — ready for a fresh session`);
       }
     } catch (err) {
       showToast(err.message);
@@ -1802,6 +1812,13 @@
   btnPauseMistakes.addEventListener("click", () => facultyControl("toggle_pause_mistakes"));
   btnPauseDoubts.addEventListener("click", () => facultyControl("toggle_pause_doubts"));
   btnClearResolved.addEventListener("click", () => facultyControl("clear_resolved"));
+  if (btnCleanRoom) {
+    btnCleanRoom.addEventListener("click", () => {
+      if (window.confirm(`Clean all alerts, doubts, files, quiz, and reviews in room ${state.roomCode}?`)) {
+        facultyControl("clean_room");
+      }
+    });
+  }
   btnReviewToggle.addEventListener("click", () => {
     const isOpen = Boolean(state.review && state.review.open);
     facultyControl(isOpen ? "close_review" : "start_review");

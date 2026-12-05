@@ -3101,6 +3101,17 @@ html, body {
 .rt-podium-row.top-2 { background: var(--sky-bg); border-color: var(--sky-border); }
 .rt-podium-row.top-3 { background: var(--peach-bg); border-color: var(--peach-border); }
 
+.btn-peach-soft {
+  background: var(--peach-bg);
+  color: var(--peach-ink);
+  border: 1.5px solid var(--peach-border);
+}
+
+.btn-peach-soft:hover:not(:disabled) {
+  background: #fde5dd;
+  border-color: #ebb7a4;
+}
+
 .star-btn:disabled,
 .rtag-btn:disabled {
   opacity: 0.72;
