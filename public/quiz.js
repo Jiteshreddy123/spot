@@ -138,9 +138,12 @@
     const poll = async () => {
       try {
         const res = await fetch(`/api/snapshot?${queryString}`);
-        if (res.status === 403) {
+        if (res.status === 403 || res.status === 410 || res.status === 404) {
           stopQuizPollingFallback();
-          alert("You were removed from this class session by the faculty.");
+          const payload = await res.json().catch(() => ({}));
+          alert(payload.error || (res.status === 403
+            ? "You were removed from this class session by the faculty."
+            : "This class session has been closed by faculty."));
           window.location.href = "/";
           return;
         }
@@ -210,6 +213,17 @@
     es.addEventListener("kicked", () => {
       stopQuizPollingFallback();
       alert("You were removed from this class session by the faculty.");
+      window.location.href = "/";
+    });
+
+    es.addEventListener("session_closed", (e) => {
+      stopQuizPollingFallback();
+      if (state.es) {
+        state.es.close();
+        state.es = null;
+      }
+      const data = JSON.parse(e.data || "{}");
+      alert(data.reason || "This class session has been closed by faculty.");
       window.location.href = "/";
     });
 

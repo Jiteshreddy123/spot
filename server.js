@@ -210,6 +210,7 @@ function serializeRoomForDisk(room) {
     pausedMistakes: Boolean(room.pausedMistakes),
     pausedDoubts: Boolean(room.pausedDoubts),
     reviewOpen: Boolean(room.reviewOpen),
+    closed: Boolean(room.closed),
     reviews: Array.from(room.reviews.entries()),
     aiDoubtStatus: room.aiDoubtStatus && room.aiDoubtStatus.state === "running" ? null : (room.aiDoubtStatus || null),
     quiz: serializeQuizForDisk(room.quiz),
@@ -230,6 +231,7 @@ function createRoomState(code, pin, className, facultyName, saved = null) {
     pausedMistakes: Boolean(saved?.pausedMistakes),
     pausedDoubts: Boolean(saved?.pausedDoubts),
     reviewOpen: Boolean(saved?.reviewOpen),
+    closed: Boolean(saved?.closed),
     reviews: new Map(Array.isArray(saved?.reviews) ? saved.reviews : []), // rollNo -> { rating, tags, comment, createdAt }
     aiDoubtStatus: saved?.aiDoubtStatus || null,
     quiz: hydrateQuizFromDisk(saved?.quiz),
@@ -296,9 +298,11 @@ for (const [token, meta] of db.adminSessions) {
 
 // Hydrate Admin-created classes + any persisted live room state on boot
 for (const cls of db.classes) {
-  if (cls.roomCode && cls.active !== false) {
+  if (cls.roomCode) {
     const saved = db.roomsState[cls.roomCode] || null;
-    rooms.set(cls.roomCode, createRoomState(cls.roomCode, cls.facultyCode, cls.name, cls.facultyName, saved));
+    const room = createRoomState(cls.roomCode, cls.facultyCode, cls.name, cls.facultyName, saved);
+    if (cls.active === false) room.closed = true;
+    rooms.set(cls.roomCode, room);
   }
 }
 for (const [code, saved] of Object.entries(db.roomsState || {})) {
@@ -810,6 +814,7 @@ function buildSnapshot(room, clientId, isFaculty, rollNo) {
     facultyName: room.facultyName || "",
     pausedMistakes: room.pausedMistakes,
     pausedDoubts: room.pausedDoubts,
+    closed: Boolean(room.closed),
     connectedCount: getUniqueStudentCount(room),
     students: isFaculty ? getRoomStudentsList(room) : undefined,
     blockedRolls: isFaculty ? Array.from(room.blockedRolls) : undefined,
@@ -986,10 +991,31 @@ function resolveRoomRequestContext(reqUrl) {
   const room = getRoom(reqCode);
   if (!room) return { errorStatus: 404, error: "Room code not found. Check the code on the board." };
   const isFaculty = Boolean(facultyToken && room.facultyTokens.has(facultyToken));
+  if (!isFaculty && room.closed) {
+    return { errorStatus: 410, error: "This class session has been closed by faculty." };
+  }
   if (!isFaculty && rollNo && room.blockedRolls.has(rollNo)) {
     return { errorStatus: 403, error: `Roll No ${rollNo} was removed from this session.` };
   }
   return { room, clientId, rollNo, isFaculty, inQuiz };
+}
+
+function closeRoomForStudents(room, reason = "This class session has been closed by faculty.") {
+  if (!room) return;
+  for (const [clientRes, meta] of room.clients.entries()) {
+    if (!meta.isFaculty) {
+      try {
+        sendSse(clientRes, "session_closed", { roomCode: room.roomCode, reason });
+        clientRes.end();
+      } catch (_) {}
+      room.clients.delete(clientRes);
+    }
+  }
+  if (room.pollPresence) {
+    for (const [cid, p] of room.pollPresence.entries()) {
+      if (!p.isFaculty) room.pollPresence.delete(cid);
+    }
+  }
 }
 
 function json(res, status, data) {
@@ -1507,6 +1533,10 @@ const server = http.createServer(async (req, res) => {
     const admin = requireSessionAdmin(req, res);
     if (!admin) return;
     const code = delClassMatch[1];
+    const doomed = rooms.get(code);
+    if (doomed) {
+      closeRoomForStudents(doomed, "This session was closed by the Session Admin.");
+    }
     db.classes = db.classes.filter((c) => c.roomCode !== code);
     rooms.delete(code);
     if (defaultRoomCode === code) {
@@ -1567,6 +1597,10 @@ const server = http.createServer(async (req, res) => {
       const room = getRoom(body.roomCode || defaultRoomCode);
       if (!room) {
         json(res, 404, { error: "Room code not found. Check the code shared by faculty." });
+        return;
+      }
+      if (room.closed) {
+        json(res, 410, { error: "This class session has been closed by faculty." });
         return;
       }
       const rollNo = normalizeRollNo(body.rollNo);
@@ -1756,6 +1790,10 @@ const server = http.createServer(async (req, res) => {
       const room = getRoom(body.roomCode);
       if (!room) {
         json(res, 404, { error: "Room code not found." });
+        return;
+      }
+      if (room.closed) {
+        json(res, 410, { error: "This class session has been closed by faculty." });
         return;
       }
       const type = body.type === "mistake" ? "mistake" : "doubt";
@@ -1994,6 +2032,7 @@ const server = http.createServer(async (req, res) => {
         room.quiz = null;
         room.reviews.clear();
         room.reviewOpen = false;
+        room.closed = false;
         room.aiDoubtStatus = null;
         room.pausedMistakes = false;
         room.pausedDoubts = false;
@@ -2002,6 +2041,7 @@ const server = http.createServer(async (req, res) => {
         if (cls) {
           cls.avgRating = 0;
           cls.totalReviews = 0;
+          cls.active = true;
         }
         saveDb();
         broadcastSnapshot(room, true);
@@ -2032,10 +2072,26 @@ const server = http.createServer(async (req, res) => {
           : null;
         broadcastSnapshot(room, true);
         json(res, 200, { ok: true, reviewOpen: true, unresolvedCount });
-      } else if (action === "close_review") {
+      } else if (action === "close_review" || action === "close_session") {
+        clearQuizTimer(room);
         room.reviewOpen = false;
-        broadcastSnapshot(room);
-        json(res, 200, { ok: true, reviewOpen: false });
+        room.closed = true;
+        if (room.quiz && room.quiz.launched && room.quiz.phase !== "finished") {
+          room.quiz.phase = "finished";
+        }
+        const cls = db.classes.find((c) => c.roomCode === room.roomCode);
+        if (cls) cls.active = false;
+        closeRoomForStudents(room, "This class session has been closed by faculty.");
+        saveDb();
+        broadcastSnapshot(room, true);
+        json(res, 200, { ok: true, reviewOpen: false, closed: true });
+      } else if (action === "reopen_session") {
+        room.closed = false;
+        const cls = db.classes.find((c) => c.roomCode === room.roomCode);
+        if (cls) cls.active = true;
+        saveDb();
+        broadcastSnapshot(room, true);
+        json(res, 200, { ok: true, closed: false });
       } else if (action === "new_room") {
         let code = randomRoomCode();
         while (rooms.has(code)) code = randomRoomCode();
@@ -2061,6 +2117,10 @@ const server = http.createServer(async (req, res) => {
       const room = getRoom(body.roomCode);
       if (!room) {
         json(res, 404, { error: "Room not found." });
+        return;
+      }
+      if (room.closed) {
+        json(res, 410, { error: "This class session has been closed by faculty." });
         return;
       }
       if (!room.reviewOpen) {

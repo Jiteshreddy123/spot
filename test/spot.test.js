@@ -563,6 +563,52 @@ test("Post-class missed doubts support manual faculty reply and 1-click private 
     assert.equal(cleanedSnap.quiz, null);
     assert.equal(cleanedSnap.review.open, false);
     assert.equal(cleanedSnap.review.totalReviews, 0);
+
+    // Verify closing the session notifies & disconnects students and blocks re-entry until reopened
+    const stuStreamCtrl = new AbortController();
+    const stuStreamPromise = fetch(`${base}/api/stream?room=${roomCode}&role=student&clientId=sClose1&rollNo=23CSD051`, {
+      signal: stuStreamCtrl.signal
+    });
+    const stuResp = await stuStreamPromise;
+    const stuReader = stuResp.body.getReader();
+    let streamBuf = "";
+    const readUntil = async (needle) => {
+      while (!streamBuf.includes(needle)) {
+        const { value, done } = await stuReader.read();
+        if (done) break;
+        streamBuf += Buffer.from(value).toString("utf8");
+      }
+      return streamBuf;
+    };
+    await readUntil("event: snapshot");
+
+    const closeRes = await (await origFetch(`${base}/api/session/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "close_review" })
+    })).json();
+    assert.ok(closeRes.ok && closeRes.closed === true);
+
+    const closedStreamData = await readUntil("event: session_closed");
+    assert.ok(closedStreamData.includes("event: session_closed"));
+    stuStreamCtrl.abort();
+
+    const blockedEnter = await origFetch(`${base}/api/student/enter`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomCode, rollNo: "23CSD051", clientId: "sClose1" })
+    });
+    assert.equal(blockedEnter.status, 410);
+
+    const blockedPoll = await origFetch(`${base}/api/snapshot?room=${roomCode}&role=student&clientId=sClose1&rollNo=23CSD051`);
+    assert.equal(blockedPoll.status, 410);
+
+    const reopenRes = await (await origFetch(`${base}/api/session/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Faculty-Token": facultyToken },
+      body: JSON.stringify({ roomCode, action: "reopen_session" })
+    })).json();
+    assert.ok(reopenRes.ok && reopenRes.closed === false);
   } finally {
     global.fetch = origFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;

@@ -46,6 +46,7 @@
     defaultRoomCode: "",
     pausedMistakes: false,
     pausedDoubts: false,
+    sessionClosed: false,
     connectedCount: 0,
     students: [],
     blockedRolls: [],
@@ -830,8 +831,13 @@
   function renderFacultyReviewPanel() {
     const rev = state.review;
     const isOpen = Boolean(rev && rev.open);
-    btnReviewToggle.textContent = isOpen ? "Close Session" : "End Session";
-    btnReviewToggle.classList.toggle("active", isOpen);
+    if (state.sessionClosed) {
+      btnReviewToggle.textContent = "Reopen Session";
+      btnReviewToggle.classList.remove("active");
+    } else {
+      btnReviewToggle.textContent = isOpen ? "Close Session" : "End Session";
+      btnReviewToggle.classList.toggle("active", isOpen);
+    }
 
     const unresolvedDoubts = state.items.filter((it) => it.type === "doubt" && it.status !== "resolved" && !it.aiAnswer);
     btnAiAnswerAll.classList.toggle("hidden", !(isOpen && unresolvedDoubts.length > 0));
@@ -1110,6 +1116,7 @@
     if (snap.facultyName && !state.facultyName) state.facultyName = snap.facultyName;
     state.pausedMistakes = Boolean(snap.pausedMistakes);
     state.pausedDoubts = Boolean(snap.pausedDoubts);
+    state.sessionClosed = Boolean(snap.closed);
     state.connectedCount = snap.connectedCount;
     state.students = snap.students || [];
     state.blockedRolls = snap.blockedRolls || [];
@@ -1117,7 +1124,29 @@
     state.resources = snap.resources || [];
     state.review = snap.review || null;
     state.quiz = snap.quiz || null;
+    if (state.role === "student" && state.sessionClosed) {
+      exitStudentOnSessionClose("This class session has been closed by faculty.");
+      return;
+    }
     renderWorkspace();
+  }
+
+  function exitStudentOnSessionClose(reason) {
+    stopPollingFallback();
+    if (state.es) {
+      state.es.close();
+      state.es = null;
+    }
+    state.role = null;
+    state.items = [];
+    state.resources = [];
+    state.review = null;
+    state.quiz = null;
+    state.sessionClosed = false;
+    showScreen("student-auth");
+    studentAuthError.textContent = reason || "This class session has been closed by faculty.";
+    studentAuthError.classList.remove("hidden");
+    showToast("Session closed by faculty");
   }
 
   function startPollingFallback(queryParams) {
@@ -1129,18 +1158,17 @@
       }
       try {
         const res = await fetch(`/api/snapshot?${queryParams}`);
-        if (res.status === 403) {
-          stopPollingFallback();
-          if (state.es) {
-            state.es.close();
-            state.es = null;
+        if (res.status === 403 || res.status === 410 || res.status === 404) {
+          const payload = await res.json().catch(() => ({}));
+          if (state.role === "student") {
+            exitStudentOnSessionClose(
+              payload.error || (res.status === 403
+                ? "You were removed from this session by the faculty."
+                : "This class session has been closed by faculty.")
+            );
+          } else {
+            stopPollingFallback();
           }
-          state.role = null;
-          state.items = [];
-          state.resources = [];
-          showScreen("student-auth");
-          studentAuthError.textContent = "You were removed from this session by the faculty.";
-          studentAuthError.classList.remove("hidden");
           return;
         }
         if (res.ok) applySnapshot(await res.json());
@@ -1191,18 +1219,15 @@
     });
 
     es.addEventListener("kicked", (e) => {
-      stopPollingFallback();
       const data = JSON.parse(e.data);
-      if (state.es) {
-        state.es.close();
-        state.es = null;
+      exitStudentOnSessionClose(data.reason || "You were removed from this session by the faculty.");
+    });
+
+    es.addEventListener("session_closed", (e) => {
+      const data = JSON.parse(e.data || "{}");
+      if (state.role === "student") {
+        exitStudentOnSessionClose(data.reason || "This class session has been closed by faculty.");
       }
-      state.role = null;
-      state.items = [];
-      state.resources = [];
-      showScreen("student-auth");
-      studentAuthError.textContent = data.reason || "You were removed from this session by the faculty.";
-      studentAuthError.classList.remove("hidden");
     });
 
     es.onerror = () => {
@@ -1315,7 +1340,17 @@
       } else if (action === "clear_resolved") {
         showToast("Cleared resolved items");
       } else if (action === "clean_room") {
+        state.sessionClosed = false;
         showToast(`Room ${state.roomCode} cleaned — ready for a fresh session`);
+      } else if (action === "close_review" || action === "close_session") {
+        state.sessionClosed = true;
+        if (state.review) state.review.open = false;
+        renderFacultyReviewPanel();
+        showToast("Session closed for all students");
+      } else if (action === "reopen_session") {
+        state.sessionClosed = false;
+        renderFacultyReviewPanel();
+        showToast(`Session ${state.roomCode} reopened for students`);
       }
     } catch (err) {
       showToast(err.message);
@@ -1820,6 +1855,10 @@
     });
   }
   btnReviewToggle.addEventListener("click", () => {
+    if (state.sessionClosed) {
+      facultyControl("reopen_session");
+      return;
+    }
     const isOpen = Boolean(state.review && state.review.open);
     facultyControl(isOpen ? "close_review" : "start_review");
   });
